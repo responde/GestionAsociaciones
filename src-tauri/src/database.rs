@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 pub struct Database {
     conn: Connection,
+    base_dir: PathBuf,
 }
 
 fn clean_opt_string(s: &str) -> Option<String> {
@@ -57,10 +58,20 @@ fn ensure_column(
 
 impl Database {
     pub fn new() -> Result<Self, rusqlite::Error> {
-        let conn = Connection::open("asociacion.db")?;
-        let mut db = Database { conn };
+        Self::new_in_dir(PathBuf::from("."))
+    }
+
+    pub fn new_in_dir(base_dir: PathBuf) -> Result<Self, rusqlite::Error> {
+        let _ = fs::create_dir_all(&base_dir);
+        let db_path = base_dir.join("asociacion.db");
+        let conn = Connection::open(&db_path)?;
+        let mut db = Database { conn, base_dir };
         db.init_schema()?;
         Ok(db)
+    }
+
+    pub fn db_path(&self) -> PathBuf {
+        self.base_dir.join("asociacion.db")
     }
 
     fn init_schema(&mut self) -> Result<(), rusqlite::Error> {
@@ -219,9 +230,14 @@ impl Database {
 
     pub fn restaurar_backup(&mut self, ruta_origen: &str) -> Result<(), String> {
         let _ = self.conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
-        std::fs::copy(ruta_origen, "asociacion.db")
+        let destino = self.db_path();
+        if let Some(parent) = destino.parent() {
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("No se pudo crear el directorio de datos: {}", e))?;
+        }
+        fs::copy(ruta_origen, &destino)
             .map_err(|e| format!("Error al copiar el fichero de backup: {}", e))?;
-        let conn = Connection::open("asociacion.db")
+        let conn = Connection::open(&destino)
             .map_err(|e| format!("Error al reabrir la base de datos: {}", e))?;
         self.conn = conn;
         self.init_schema()
@@ -301,7 +317,7 @@ impl Database {
         let icono_data_url = clean_opt_option_string(&cfg.icono_data_url);
 
         if let Some(bytes) = icono_bytes {
-            let cfg_dir = PathBuf::from("configuracion_asociacion");
+            let cfg_dir = self.base_dir.join("configuracion_asociacion");
             fs::create_dir_all(&cfg_dir)
                 .map_err(|e| format!("No se pudo crear el directorio de configuración: {}", e))?;
             let ext_limpia = icono_ext
@@ -508,6 +524,98 @@ impl Database {
             params![cuota_id, fecha_pago, numero_recibo],
         )?;
         Ok(())
+    }
+
+    pub fn obtener_cuota_para_recibo(&self, cuota_id: i64) -> Result<Cuota, rusqlite::Error> {
+        self.conn.query_row(
+            "SELECT id, socio_id, socio_nombre, importe, mes, año, fecha_pago, estado,
+                    referencia_bancaria, forma_pago, numero_recibo, fecha_emision_recibo, ruta_recibo_pdf
+             FROM cuotas WHERE id = ?1",
+            params![cuota_id],
+            |row| {
+                Ok(Cuota {
+                    id: row.get(0)?,
+                    socio_id: row.get(1)?,
+                    socio_nombre: row.get(2)?,
+                    importe: row.get(3)?,
+                    mes: row.get(4)?,
+                    año: row.get(5)?,
+                    fecha_pago: row.get(6)?,
+                    estado: match row.get::<_, String>(7)?.as_str() {
+                        "Pagada" => EstadoCuota::Pagada,
+                        "Atrasada" => EstadoCuota::Atrasada,
+                        _ => EstadoCuota::Pendiente,
+                    },
+                    referencia_bancaria: row.get(8)?,
+                    forma_pago: match row.get::<_, String>(9)?.as_str() {
+                        "Efectivo" => FormaPago::Efectivo,
+                        "Bizum" => FormaPago::Bizum,
+                        "Tarjeta" => FormaPago::Tarjeta,
+                        _ => FormaPago::Transferencia,
+                    },
+                    numero_recibo: row.get(10)?,
+                    fecha_emision_recibo: row.get(11)?,
+                    ruta_recibo_pdf: row.get(12)?,
+                })
+            },
+        )
+    }
+
+    pub fn guardar_recibo_cuota(
+        &self,
+        cuota_id: i64,
+        numero_recibo: &str,
+        fecha_emision: &str,
+        ruta_pdf: &str,
+    ) -> Result<(), rusqlite::Error> {
+        self.conn.execute(
+            "UPDATE cuotas
+             SET estado = 'Pagada',
+                 fecha_pago = COALESCE(fecha_pago, ?2),
+                 numero_recibo = COALESCE(numero_recibo, ?1),
+                 fecha_emision_recibo = ?2,
+                 ruta_recibo_pdf = ?3
+             WHERE id = ?4",
+            params![numero_recibo, fecha_emision, ruta_pdf, cuota_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn registrar_informe_emitido(
+        &self,
+        tipo: &str,
+        ejercicio: Option<i32>,
+        proyecto_id: Option<i64>,
+        formato: &str,
+        ruta_archivo: Option<&str>,
+    ) -> Result<(), rusqlite::Error> {
+        self.conn.execute(
+            "INSERT INTO informes_emitidos (tipo, ejercicio, proyecto_id, formato, ruta_archivo)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![tipo, ejercicio, proyecto_id, formato, ruta_archivo],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_informes_emitidos(&self) -> Result<Vec<InformeEmitido>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, tipo, ejercicio, proyecto_id, formato, ruta_archivo, generado_en
+             FROM informes_emitidos
+             ORDER BY generado_en DESC, id DESC
+             LIMIT 100",
+        )?;
+        let rows = stmt.query_map(params![], |row| {
+            Ok(InformeEmitido {
+                id: row.get(0)?,
+                tipo: row.get(1)?,
+                ejercicio: row.get(2)?,
+                proyecto_id: row.get(3)?,
+                formato: row.get(4)?,
+                ruta_archivo: row.get(5)?,
+                generado_en: row.get(6)?,
+            })
+        })?;
+        rows.collect()
     }
 
     pub fn insert_partida(&self, partida: &Partida) -> Result<(), rusqlite::Error> {
@@ -897,14 +1005,19 @@ impl Database {
         pdf_bytes: &[u8],
     ) -> Result<String, String> {
         let dir_limpio = directorio_ref.trim();
-        let base_dir = if dir_limpio.is_empty() {
+        let raw_dir = if dir_limpio.is_empty() {
             PathBuf::from(default_dir)
         } else {
             PathBuf::from(dir_limpio)
         };
+        let target_dir = if raw_dir.is_absolute() {
+            raw_dir
+        } else {
+            self.base_dir.join(raw_dir)
+        };
 
-        fs::create_dir_all(&base_dir)
-            .map_err(|e| format!("No se pudo crear el directorio '{}': {}", base_dir.display(), e))?;
+        fs::create_dir_all(&target_dir)
+            .map_err(|e| format!("No se pudo crear el directorio '{}': {}", target_dir.display(), e))?;
 
         let nombre_limpio: String = pdf_nombre
             .trim()
@@ -922,7 +1035,7 @@ impl Database {
             format!("{}.pdf", nombre_limpio)
         };
 
-        let destino = base_dir.join(&nombre_final);
+        let destino = target_dir.join(&nombre_final);
         fs::write(&destino, pdf_bytes)
             .map_err(|e| format!("No se pudo guardar el PDF en '{}': {}", destino.display(), e))?;
 
@@ -945,6 +1058,180 @@ impl Database {
             mapa.entry(instancia_id).or_default().push(nombre);
         }
         Ok(mapa)
+    }
+
+    pub fn list_etiquetas_instancia(&self) -> Result<Vec<EtiquetaInstancia>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, nombre, color FROM etiquetas_instancia ORDER BY nombre ASC",
+        )?;
+        let rows = stmt.query_map(params![], |row| {
+            Ok(EtiquetaInstancia {
+                id: row.get(0)?,
+                nombre: row.get(1)?,
+                color: row.get(2)?,
+            })
+        })?;
+        rows.collect()
+    }
+
+    pub fn actualizar_instancia_estado_y_etiquetas(
+        &self,
+        instancia_id: i64,
+        estado: &str,
+        expediente_ref: Option<&str>,
+        etiquetas: &[String],
+    ) -> Result<(), String> {
+        let estado_limpio = clean_opt_string(estado).unwrap_or_else(|| "Presentada".to_string());
+        let exp_limpio = expediente_ref.and_then(clean_opt_string);
+
+        self.conn
+            .execute(
+                "UPDATE instancias
+                 SET estado = ?1, expediente_ref = ?2
+                 WHERE id = ?3",
+                params![estado_limpio, exp_limpio, instancia_id],
+            )
+            .map_err(|e| format!("Error actualizando instancia: {}", e))?;
+
+        self.conn
+            .execute(
+                "DELETE FROM instancia_etiquetas WHERE instancia_id = ?1",
+                params![instancia_id],
+            )
+            .map_err(|e| format!("Error limpiando etiquetas de instancia: {}", e))?;
+
+        for raw_tag in etiquetas {
+            let tag = raw_tag.trim();
+            if tag.is_empty() {
+                continue;
+            }
+            self.conn
+                .execute(
+                    "INSERT INTO etiquetas_instancia (nombre, color) VALUES (?1, NULL)
+                     ON CONFLICT(nombre) DO NOTHING",
+                    params![tag],
+                )
+                .map_err(|e| format!("Error guardando etiqueta '{}': {}", tag, e))?;
+
+            let etiqueta_id: i64 = self
+                .conn
+                .query_row(
+                    "SELECT id FROM etiquetas_instancia WHERE nombre = ?1 COLLATE NOCASE",
+                    params![tag],
+                    |row| row.get(0),
+                )
+                .map_err(|e| format!("Error consultando etiqueta '{}': {}", tag, e))?;
+
+            self.conn
+                .execute(
+                    "INSERT OR IGNORE INTO instancia_etiquetas (instancia_id, etiqueta_id)
+                     VALUES (?1, ?2)",
+                    params![instancia_id, etiqueta_id],
+                )
+                .map_err(|e| format!("Error vinculando etiqueta: {}", e))?;
+        }
+
+        Ok(())
+    }
+
+    pub fn list_instancia_eventos(
+        &self,
+        instancia_id: i64,
+    ) -> Result<Vec<InstanciaEvento>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, instancia_id, fecha, tipo, resumen, ruta_adjunto_pdf, creado_en
+             FROM instancia_eventos
+             WHERE instancia_id = ?1
+             ORDER BY fecha DESC, id DESC",
+        )?;
+        let rows = stmt.query_map(params![instancia_id], |row| {
+            Ok(InstanciaEvento {
+                id: row.get(0)?,
+                instancia_id: row.get(1)?,
+                fecha: row.get(2)?,
+                tipo: row.get(3)?,
+                resumen: row.get(4)?,
+                ruta_adjunto_pdf: row.get(5)?,
+                creado_en: row.get(6)?,
+            })
+        })?;
+        rows.collect()
+    }
+
+    pub fn insert_instancia_evento(
+        &self,
+        instancia_id: i64,
+        fecha: &str,
+        tipo: &str,
+        resumen: &str,
+        pdf_bytes: Option<&[u8]>,
+        pdf_nombre: Option<&str>,
+    ) -> Result<InstanciaEvento, String> {
+        let tipo_limpio = clean_opt_string(tipo).unwrap_or_else(|| "nota".to_string());
+        let resumen_limpio = resumen.trim().to_string();
+        if resumen_limpio.is_empty() {
+            return Err("El resumen del evento no puede estar vacío".to_string());
+        }
+
+        let ruta_adjunto = if let Some(bytes) = pdf_bytes {
+            let cfg_dir = self
+                .get_configuracion()
+                .map(|c| c.directorio_instancias_pdf)
+                .unwrap_or_else(|_| "instancias_organismos".to_string());
+            let nombre = pdf_nombre
+                .and_then(clean_opt_string)
+                .unwrap_or_else(|| format!("evento_instancia_{}.pdf", instancia_id));
+            Some(self.guardar_pdf_en_directorio_con_defecto(
+                &cfg_dir,
+                "instancias_organismos",
+                &nombre,
+                bytes,
+            )?)
+        } else {
+            None
+        };
+
+        self.conn
+            .execute(
+                "INSERT INTO instancia_eventos (instancia_id, fecha, tipo, resumen, ruta_adjunto_pdf)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![
+                    instancia_id,
+                    fecha.trim(),
+                    tipo_limpio,
+                    resumen_limpio,
+                    ruta_adjunto
+                ],
+            )
+            .map_err(|e| format!("Error guardando evento de instancia: {}", e))?;
+
+        let id = self.conn.last_insert_rowid();
+        let creado_en: String = self
+            .conn
+            .query_row(
+                "SELECT creado_en FROM instancia_eventos WHERE id = ?1",
+                params![id],
+                |row| row.get(0),
+            )
+            .unwrap_or_default();
+
+        Ok(InstanciaEvento {
+            id,
+            instancia_id,
+            fecha: fecha.trim().to_string(),
+            tipo: tipo_limpio,
+            resumen: resumen_limpio,
+            ruta_adjunto_pdf: ruta_adjunto,
+            creado_en,
+        })
+    }
+
+    pub fn delete_instancia_evento(&self, evento_id: i64) -> Result<(), rusqlite::Error> {
+        self.conn.execute(
+            "DELETE FROM instancia_eventos WHERE id = ?1",
+            params![evento_id],
+        )?;
+        Ok(())
     }
 
     pub fn insert_instancia(
@@ -1307,275 +1594,6 @@ impl Database {
         )?;
         Ok(())
     }
-	pub fn list_etiquetas_instancia(&self) -> Result<Vec<EtiquetaInstancia>, rusqlite::Error> {
-        let mut stmt = self.conn.prepare(
-            "SELECT id, nombre, color FROM etiquetas_instancia ORDER BY nombre ASC",
-        )?;
-        let rows = stmt.query_map(params![], |row| {
-            Ok(EtiquetaInstancia {
-                id: row.get(0)?,
-                nombre: row.get(1)?,
-                color: row.get(2)?,
-            })
-        })?;
-        rows.collect()
-    }
-
-    pub fn actualizar_instancia_estado_y_etiquetas(
-        &self,
-        instancia_id: i64,
-        estado: &str,
-        expediente_ref: Option<&str>,
-        etiquetas: &[String],
-    ) -> Result<(), String> {
-        let estado_limpio = clean_opt_string(estado).unwrap_or_else(|| "Presentada".to_string());
-        let exp_limpio = expediente_ref.and_then(clean_opt_string);
-
-        self.conn
-            .execute(
-                "UPDATE instancias
-                 SET estado = ?1, expediente_ref = ?2
-                 WHERE id = ?3",
-                params![estado_limpio, exp_limpio, instancia_id],
-            )
-            .map_err(|e| format!("Error actualizando instancia: {}", e))?;
-
-        self.conn
-            .execute(
-                "DELETE FROM instancia_etiquetas WHERE instancia_id = ?1",
-                params![instancia_id],
-            )
-            .map_err(|e| format!("Error limpiando etiquetas de instancia: {}", e))?;
-
-        for raw_tag in etiquetas {
-            let tag = raw_tag.trim();
-            if tag.is_empty() {
-                continue;
-            }
-            self.conn
-                .execute(
-                    "INSERT INTO etiquetas_instancia (nombre, color) VALUES (?1, NULL)
-                     ON CONFLICT(nombre) DO NOTHING",
-                    params![tag],
-                )
-                .map_err(|e| format!("Error guardando etiqueta '{}': {}", tag, e))?;
-
-            let etiqueta_id: i64 = self
-                .conn
-                .query_row(
-                    "SELECT id FROM etiquetas_instancia WHERE nombre = ?1 COLLATE NOCASE",
-                    params![tag],
-                    |row| row.get(0),
-                )
-                .map_err(|e| format!("Error consultando etiqueta '{}': {}", tag, e))?;
-
-            self.conn
-                .execute(
-                    "INSERT OR IGNORE INTO instancia_etiquetas (instancia_id, etiqueta_id)
-                     VALUES (?1, ?2)",
-                    params![instancia_id, etiqueta_id],
-                )
-                .map_err(|e| format!("Error vinculando etiqueta: {}", e))?;
-        }
-
-        Ok(())
-    }
-
-    pub fn list_instancia_eventos(
-        &self,
-        instancia_id: i64,
-    ) -> Result<Vec<InstanciaEvento>, rusqlite::Error> {
-        let mut stmt = self.conn.prepare(
-            "SELECT id, instancia_id, fecha, tipo, resumen, ruta_adjunto_pdf, creado_en
-             FROM instancia_eventos
-             WHERE instancia_id = ?1
-             ORDER BY fecha DESC, id DESC",
-        )?;
-        let rows = stmt.query_map(params![instancia_id], |row| {
-            Ok(InstanciaEvento {
-                id: row.get(0)?,
-                instancia_id: row.get(1)?,
-                fecha: row.get(2)?,
-                tipo: row.get(3)?,
-                resumen: row.get(4)?,
-                ruta_adjunto_pdf: row.get(5)?,
-                creado_en: row.get(6)?,
-            })
-        })?;
-        rows.collect()
-    }
-
-    pub fn insert_instancia_evento(
-        &self,
-        instancia_id: i64,
-        fecha: &str,
-        tipo: &str,
-        resumen: &str,
-        pdf_bytes: Option<&[u8]>,
-        pdf_nombre: Option<&str>,
-    ) -> Result<InstanciaEvento, String> {
-        let tipo_limpio = clean_opt_string(tipo).unwrap_or_else(|| "nota".to_string());
-        let resumen_limpio = resumen.trim().to_string();
-        if resumen_limpio.is_empty() {
-            return Err("El resumen del evento no puede estar vacío".to_string());
-        }
-
-        let ruta_adjunto = if let Some(bytes) = pdf_bytes {
-            let cfg_dir = self
-                .get_configuracion()
-                .map(|c| c.directorio_instancias_pdf)
-                .unwrap_or_else(|_| "instancias_organismos".to_string());
-            let nombre = pdf_nombre
-                .and_then(clean_opt_string)
-                .unwrap_or_else(|| format!("evento_instancia_{}.pdf", instancia_id));
-            Some(self.guardar_pdf_en_directorio_con_defecto(
-                &cfg_dir,
-                "instancias_organismos",
-                &nombre,
-                bytes,
-            )?)
-        } else {
-            None
-        };
-
-        self.conn
-            .execute(
-                "INSERT INTO instancia_eventos (instancia_id, fecha, tipo, resumen, ruta_adjunto_pdf)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![
-                    instancia_id,
-                    fecha.trim(),
-                    tipo_limpio,
-                    resumen_limpio,
-                    ruta_adjunto
-                ],
-            )
-            .map_err(|e| format!("Error guardando evento de instancia: {}", e))?;
-
-        let id = self.conn.last_insert_rowid();
-        let creado_en: String = self
-            .conn
-            .query_row(
-                "SELECT creado_en FROM instancia_eventos WHERE id = ?1",
-                params![id],
-                |row| row.get(0),
-            )
-            .unwrap_or_default();
-
-        Ok(InstanciaEvento {
-            id,
-            instancia_id,
-            fecha: fecha.trim().to_string(),
-            tipo: tipo_limpio,
-            resumen: resumen_limpio,
-            ruta_adjunto_pdf: ruta_adjunto,
-            creado_en,
-        })
-    }
-
-    pub fn delete_instancia_evento(&self, evento_id: i64) -> Result<(), rusqlite::Error> {
-        self.conn.execute(
-            "DELETE FROM instancia_eventos WHERE id = ?1",
-            params![evento_id],
-        )?;
-        Ok(())
-    }
-
-    pub fn obtener_cuota_para_recibo(
-        &self,
-        cuota_id: i64,
-    ) -> Result<Cuota, rusqlite::Error> {
-        self.conn.query_row(
-            "SELECT id, socio_id, socio_nombre, importe, mes, año, fecha_pago, estado,
-                    referencia_bancaria, forma_pago, numero_recibo, fecha_emision_recibo, ruta_recibo_pdf
-             FROM cuotas WHERE id = ?1",
-            params![cuota_id],
-            |row| {
-                Ok(Cuota {
-                    id: row.get(0)?,
-                    socio_id: row.get(1)?,
-                    socio_nombre: row.get(2)?,
-                    importe: row.get(3)?,
-                    mes: row.get(4)?,
-                    año: row.get(5)?,
-                    fecha_pago: row.get(6)?,
-                    estado: match row.get::<_, String>(7)?.as_str() {
-                        "Pagada" => EstadoCuota::Pagada,
-                        "Atrasada" => EstadoCuota::Atrasada,
-                        _ => EstadoCuota::Pendiente,
-                    },
-                    referencia_bancaria: row.get(8)?,
-                    forma_pago: match row.get::<_, String>(9)?.as_str() {
-                        "Efectivo" => FormaPago::Efectivo,
-                        "Bizum" => FormaPago::Bizum,
-                        "Tarjeta" => FormaPago::Tarjeta,
-                        _ => FormaPago::Transferencia,
-                    },
-                    numero_recibo: row.get(10)?,
-                    fecha_emision_recibo: row.get(11)?,
-                    ruta_recibo_pdf: row.get(12)?,
-                })
-            },
-        )
-    }
-
-    pub fn guardar_recibo_cuota(
-        &self,
-        cuota_id: i64,
-        numero_recibo: &str,
-        fecha_emision: &str,
-        ruta_pdf: &str,
-    ) -> Result<(), rusqlite::Error> {
-        self.conn.execute(
-            "UPDATE cuotas
-             SET estado = 'Pagada',
-                 fecha_pago = COALESCE(fecha_pago, ?2),
-                 numero_recibo = COALESCE(numero_recibo, ?1),
-                 fecha_emision_recibo = ?2,
-                 ruta_recibo_pdf = ?3
-             WHERE id = ?4",
-            params![numero_recibo, fecha_emision, ruta_pdf, cuota_id],
-        )?;
-        Ok(())
-    }
-
-    pub fn registrar_informe_emitido(
-        &self,
-        tipo: &str,
-        ejercicio: Option<i32>,
-        proyecto_id: Option<i64>,
-        formato: &str,
-        ruta_archivo: Option<&str>,
-    ) -> Result<(), rusqlite::Error> {
-        self.conn.execute(
-            "INSERT INTO informes_emitidos (tipo, ejercicio, proyecto_id, formato, ruta_archivo)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![tipo, ejercicio, proyecto_id, formato, ruta_archivo],
-        )?;
-        Ok(())
-    }
-
-    pub fn list_informes_emitidos(&self) -> Result<Vec<InformeEmitido>, rusqlite::Error> {
-        let mut stmt = self.conn.prepare(
-            "SELECT id, tipo, ejercicio, proyecto_id, formato, ruta_archivo, generado_en
-             FROM informes_emitidos
-             ORDER BY generado_en DESC, id DESC
-             LIMIT 100",
-        )?;
-        let rows = stmt.query_map(params![], |row| {
-            Ok(InformeEmitido {
-                id: row.get(0)?,
-                tipo: row.get(1)?,
-                ejercicio: row.get(2)?,
-                proyecto_id: row.get(3)?,
-                formato: row.get(4)?,
-                ruta_archivo: row.get(5)?,
-                generado_en: row.get(6)?,
-            })
-        })?;
-        rows.collect()
-    }
-	
 }
 
 const SCHEMA: &str = r#"

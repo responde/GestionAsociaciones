@@ -2,7 +2,7 @@ use serde::Serialize;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Mutex;
-use tauri::State;
+use tauri::{Manager, State};
 
 pub mod database;
 pub mod models;
@@ -397,15 +397,9 @@ fn construir_pdf_recibo(
     );
     let obj5 = "5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n";
 
-let mut pdf = String::from("%PDF-1.4\n");
+    let mut pdf = String::from("%PDF-1.4\n");
     let mut offsets = Vec::new();
-    for obj in [
-        obj1,
-        obj2,
-        obj3,
-        obj4.as_str(),
-        obj5,
-    ] {
+    for obj in [obj1, obj2, obj3, obj4.as_str(), obj5] {
         offsets.push(pdf.len());
         pdf.push_str(obj);
     }
@@ -964,10 +958,17 @@ fn desfragmentar_db(state: State<'_, DbState>) -> Result<(), String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let db = Database::new().expect("No se pudo inicializar asociacion.db");
-
     tauri::Builder::default()
-        .manage(DbState(Mutex::new(db)))
+        .setup(|app| {
+            let base_dir = app
+                .path()
+                .app_data_dir()
+                .unwrap_or_else(|_| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
+            let db = Database::new_in_dir(base_dir)
+                .expect("No se pudo inicializar asociacion.db");
+            app.manage(DbState(Mutex::new(db)));
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             get_configuracion,
             save_configuracion,
