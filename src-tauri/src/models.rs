@@ -12,6 +12,10 @@ fn default_estado_instancia() -> String {
     "Presentada".to_string()
 }
 
+fn default_estado_conciliacion() -> String {
+    "sin_asignar".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Socio {
     pub id: i64,
@@ -101,6 +105,16 @@ pub struct MovimientoBancario {
     pub tipo: TipoMovimiento,
     pub cuenta_origen: Option<String>,
     pub cuenta_destino: Option<String>,
+    #[serde(default)]
+    pub socio_id: Option<i64>,
+    #[serde(default)]
+    pub socio_nombre: Option<String>,
+    #[serde(default)]
+    pub ordenante: Option<String>,
+    #[serde(default)]
+    pub referencia_externa: Option<String>,
+    #[serde(default = "default_estado_conciliacion")]
+    pub estado_conciliacion: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

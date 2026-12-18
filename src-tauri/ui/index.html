@@ -20,6 +20,8 @@
       --badge-bg: #e5e7eb;
       --ok-bg: #dcfce7;
       --ok-text: #166534;
+      --warn-bg: #fef3c7;
+      --warn-text: #92400e;
     }
 
     * { box-sizing: border-box; }
@@ -31,12 +33,8 @@
       color: var(--text);
     }
 
-    .app-shell {
-      display: flex;
-      min-height: 100vh;
-    }
+    .app-shell { display: flex; min-height: 100vh; }
 
-    /* Menú lateral izquierdo */
     .sidebar {
       width: 250px;
       flex-shrink: 0;
@@ -73,21 +71,11 @@
       flex-shrink: 0;
     }
 
-    .brand-badge img {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-    }
-
+    .brand-badge img { width: 100%; height: 100%; object-fit: cover; }
     .brand h1 { margin: 0; font-size: 1rem; color: #fff; }
     .brand p { margin: 0.1rem 0 0; font-size: 0.78rem; color: var(--sidebar-muted); }
 
-    nav.side-nav {
-      display: flex;
-      flex-direction: column;
-      gap: 0.3rem;
-    }
-
+    nav.side-nav { display: flex; flex-direction: column; gap: 0.3rem; }
     nav.side-nav button {
       width: 100%;
       text-align: left;
@@ -100,24 +88,10 @@
       font-size: 0.92rem;
       font-weight: 500;
     }
+    nav.side-nav button:hover { background: var(--sidebar-hover); }
+    nav.side-nav button.active { background: var(--primary); color: #fff; border-color: var(--primary); }
 
-    nav.side-nav button:hover {
-      background: var(--sidebar-hover);
-    }
-
-    nav.side-nav button.active {
-      background: var(--primary);
-      color: #fff;
-      border-color: var(--primary);
-    }
-
-    /* Contenido principal a la derecha */
-    .content-area {
-      flex: 1;
-      min-width: 0;
-      display: flex;
-      flex-direction: column;
-    }
+    .content-area { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 
     .topbar {
       background: var(--card);
@@ -132,16 +106,8 @@
       z-index: 5;
     }
 
-    .topbar-left {
-      display: flex;
-      align-items: center;
-      gap: 0.75rem;
-      min-width: 0;
-    }
-
-    #btnToggleMenu {
-      display: none;
-    }
+    .topbar-left { display: flex; align-items: center; gap: 0.75rem; min-width: 0; }
+    #btnToggleMenu { display: none; }
 
     .status-msg {
       font-size: 0.88rem;
@@ -151,13 +117,7 @@
       text-overflow: ellipsis;
     }
 
-    main {
-      max-width: 1240px;
-      width: 100%;
-      margin: 1.15rem auto;
-      padding: 0 1.25rem 2.5rem;
-    }
-
+    main { max-width: 1240px; width: 100%; margin: 1.15rem auto; padding: 0 1.25rem 2.5rem; }
     .tab-panel { display: none; }
     .tab-panel.active { display: block; }
 
@@ -168,7 +128,6 @@
       padding: 1.05rem 1.2rem;
       margin-bottom: 1rem;
     }
-
     .card h2, .card h3, .card h4, .card h5 { margin-top: 0; }
 
     .grid-kpis {
@@ -177,40 +136,13 @@
       gap: 0.75rem;
       margin-bottom: 1rem;
     }
-
-    .kpi {
-      background: #f9fafb;
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 0.8rem 0.95rem;
-    }
-
+    .kpi { background: #f9fafb; border: 1px solid var(--border); border-radius: 10px; padding: 0.8rem 0.95rem; }
     .kpi .label { font-size: 0.8rem; color: var(--muted); }
     .kpi .val { font-size: 1.25rem; font-weight: 700; margin-top: 0.2rem; }
 
-    .row {
-      display: flex;
-      gap: 0.55rem;
-      flex-wrap: wrap;
-      align-items: end;
-      margin-bottom: 0.75rem;
-    }
-
-    label {
-      display: flex;
-      flex-direction: column;
-      gap: 0.22rem;
-      font-size: 0.82rem;
-      color: var(--muted);
-    }
-
-    label.inline {
-      flex-direction: row;
-      align-items: center;
-      gap: 0.4rem;
-      color: var(--text);
-      padding-bottom: 0.45rem;
-    }
+    .row { display: flex; gap: 0.55rem; flex-wrap: wrap; align-items: end; margin-bottom: 0.75rem; }
+    label { display: flex; flex-direction: column; gap: 0.22rem; font-size: 0.82rem; color: var(--muted); }
+    label.inline { flex-direction: row; align-items: center; gap: 0.4rem; color: var(--text); padding-bottom: 0.45rem; }
 
     input, select, textarea, button {
       font: inherit;
@@ -220,70 +152,26 @@
       color: var(--text);
       background: #fff;
     }
-
     textarea { min-height: 76px; resize: vertical; }
-
     button { cursor: pointer; }
-    button.primary {
-      background: var(--primary);
-      color: #fff;
-      border-color: var(--primary);
-      font-weight: 600;
-    }
+    button.primary { background: var(--primary); color: #fff; border-color: var(--primary); font-weight: 600; }
     button.primary:hover { background: var(--primary-hover); }
-    button.danger {
-      background: #fee2e2;
-      color: #991b1b;
-      border-color: #fecaca;
-    }
+    button.danger { background: #fee2e2; color: #991b1b; border-color: #fecaca; }
 
     .table-wrap { overflow-x: auto; }
-
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.88rem;
-    }
-
-    th, td {
-      border-bottom: 1px solid var(--border);
-      padding: 0.5rem 0.45rem;
-      text-align: left;
-      vertical-align: top;
-    }
-
+    table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+    th, td { border-bottom: 1px solid var(--border); padding: 0.5rem 0.45rem; text-align: left; vertical-align: top; }
     th { color: var(--muted); font-weight: 600; }
 
-    .badge {
-      display: inline-block;
-      background: var(--badge-bg);
-      color: var(--text);
-      padding: 0.14rem 0.46rem;
-      border-radius: 999px;
-      font-size: 0.76rem;
-      margin-right: 0.22rem;
-      margin-bottom: 0.15rem;
-    }
-
+    .badge { display: inline-block; background: var(--badge-bg); color: var(--text); padding: 0.14rem 0.46rem; border-radius: 999px; font-size: 0.76rem; margin-right: 0.22rem; margin-bottom: 0.15rem; }
     .badge.ok { background: var(--ok-bg); color: var(--ok-text); }
+    .badge.warn { background: var(--warn-bg); color: var(--warn-text); }
     .muted { color: var(--muted); font-size: 0.86rem; }
-    code {
-      background: #f3f4f6;
-      padding: 0.1rem 0.32rem;
-      border-radius: 4px;
-      font-size: 0.8rem;
-      word-break: break-all;
-    }
+    code { background: #f3f4f6; padding: 0.1rem 0.32rem; border-radius: 4px; font-size: 0.8rem; word-break: break-all; }
 
     @media (max-width: 900px) {
       #btnToggleMenu { display: inline-block; }
-      .sidebar {
-        position: fixed;
-        left: -270px;
-        top: 0;
-        z-index: 20;
-        transition: left 0.2s ease;
-      }
+      .sidebar { position: fixed; left: -270px; top: 0; z-index: 20; transition: left 0.2s ease; }
       .sidebar.open { left: 0; }
     }
   </style>
@@ -489,24 +377,45 @@
           </div>
         </section>
 
-        <!-- 4. BANCOS -->
+        <!-- 4. BANCOS (CSV + NORMA 43 + CONCILIACIÓN) -->
         <section id="tab-bancos" class="tab-panel">
           <div class="card">
-            <h2>Importar extracto bancario (CSV)</h2>
+            <h2>Importar extracto bancario (CSV o Norma 43)</h2>
             <div class="row">
-              <input id="archivoBancoCsv" type="file" accept=".csv,text/csv" />
-              <button type="button" class="primary" id="btnImportarBanco">Importar CSV</button>
+              <label>
+                Formato
+                <select id="formatoBanco">
+                  <option value="auto">Detectar automáticamente</option>
+                  <option value="n43">Norma 43 (Cuaderno 43)</option>
+                  <option value="csv">CSV</option>
+                </select>
+              </label>
+              <input id="archivoBancoCsv" type="file" accept=".csv,.txt,.c43,.n43,text/csv,text/plain" />
+              <button type="button" class="primary" id="btnImportarBanco">Importar extracto</button>
               <button type="button" id="btnRecargarBancos">Actualizar</button>
             </div>
-            <textarea id="textoBancoCsv" placeholder="fecha;concepto;importe;tipo&#10;2026-03-01;Cuota socio;15.00;Entrada"></textarea>
+            <textarea id="textoBancoCsv" placeholder="Pega aquí un CSV (fecha;concepto;importe;tipo;ordenante) o el contenido de un fichero Norma 43..."></textarea>
             <p id="resumenBancoCsv" class="muted"></p>
           </div>
 
           <div class="card">
-            <h3>Movimientos bancarios</h3>
+            <div class="row">
+              <h3 style="margin-right:auto;">Movimientos bancarios y asignación de socio</h3>
+              <select id="filtroConciliacion">
+                <option value="">Todos</option>
+                <option value="sin_asignar">Sin asignar</option>
+                <option value="coincidencia_sugerida">Coincidencia sugerida</option>
+                <option value="asignado">Asignado</option>
+              </select>
+            </div>
             <div class="table-wrap">
               <table id="tablaBancos">
-                <thead><tr><th>Fecha</th><th>Concepto</th><th>Tipo</th><th>Importe</th></tr></thead>
+                <thead>
+                  <tr>
+                    <th>Fecha</th><th>Concepto / Ordenante</th><th>Tipo</th><th>Importe</th>
+                    <th>Estado</th><th>Socio asignado</th><th>Recordar</th>
+                  </tr>
+                </thead>
                 <tbody></tbody>
               </table>
             </div>
@@ -607,7 +516,7 @@
           </div>
         </section>
 
-        <!-- 7. INSTANCIAS, FILTROS, ETIQUETAS E HISTORIAL -->
+        <!-- 7. INSTANCIAS -->
         <section id="tab-instancias" class="tab-panel">
           <div class="card">
             <h2>Nueva instancia a organismo</h2>
@@ -873,9 +782,7 @@
 
     // Menú lateral
     const sidebar = document.getElementById("sidebar");
-    document.getElementById("btnToggleMenu")?.addEventListener("click", () => {
-      sidebar.classList.toggle("open");
-    });
+    document.getElementById("btnToggleMenu")?.addEventListener("click", () => sidebar.classList.toggle("open"));
 
     document.querySelectorAll("#mainNav button[data-tab]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -958,6 +865,7 @@
     async function cargarSocios() {
       sociosCache = await tauriInvoke("list_socios");
       renderSocios();
+      renderBancos();
     }
 
     document.getElementById("formSocio")?.addEventListener("submit", async (e) => {
@@ -1133,20 +1041,72 @@
       await cargarContabilidad();
     });
 
-    // Bancos
-    async function cargarBancos() {
-      const movs = await tauriInvoke("list_movimientos_bancarios");
-      document.querySelector("#tablaBancos tbody").innerHTML = movs.length
-        ? movs.map((m) => `
+    // Bancos (CSV + Norma 43 + Conciliación)
+    let bancosCache = [];
+
+    function badgeConciliacion(estado) {
+      if (estado === "asignado") return `<span class="badge ok">Asignado</span>`;
+      if (estado === "coincidencia_sugerida") return `<span class="badge warn">Sugerido</span>`;
+      return `<span class="badge">Sin asignar</span>`;
+    }
+
+    function renderBancos() {
+      const filtro = document.getElementById("filtroConciliacion")?.value || "";
+      const lista = bancosCache.filter((m) => !filtro || m.estado_conciliacion === filtro);
+      const opcionesSocios = `<option value="">-- Sin asignar --</option>` +
+        sociosCache.map((s) => `<option value="${s.id}">${escapeHtml(s.apellidos)}, ${escapeHtml(s.nombre)}</option>`).join("");
+
+      document.querySelector("#tablaBancos tbody").innerHTML = lista.length
+        ? lista.map((m) => `
             <tr>
               <td>${escapeHtml(m.fecha)}</td>
-              <td>${escapeHtml(m.concepto)}</td>
+              <td>
+                ${escapeHtml(m.concepto)}
+                ${m.ordenante ? `<br><span class="muted">Ordenante: ${escapeHtml(m.ordenante)}</span>` : ""}
+                ${m.referencia_externa ? `<br><span class="muted">Ref: ${escapeHtml(m.referencia_externa)}</span>` : ""}
+              </td>
               <td><span class="badge">${escapeHtml(m.tipo)}</span></td>
               <td>${Number(m.importe).toFixed(2)} €</td>
+              <td>${badgeConciliacion(m.estado_conciliacion)}</td>
+              <td>
+                <select id="selSocioMov_${m.id}" onchange="asignarSocioMovimientoUI(${m.id}, this.value, false)">
+                  ${opcionesSocios}
+                </select>
+              </td>
+              <td>
+                <button type="button" onclick="recordarAliasMovimientoUI(${m.id})">Guardar alias</button>
+              </td>
             </tr>
           `).join("")
-        : `<tr><td colspan="4">Sin movimientos bancarios.</td></tr>`;
+        : `<tr><td colspan="7">Sin movimientos bancarios.</td></tr>`;
+
+      for (const m of lista) {
+        const sel = document.getElementById(`selSocioMov_${m.id}`);
+        if (sel && m.socio_id) sel.value = String(m.socio_id);
+      }
     }
+
+    async function cargarBancos() {
+      bancosCache = await tauriInvoke("list_movimientos_bancarios");
+      renderBancos();
+    }
+
+    window.asignarSocioMovimientoUI = async (movimientoId, socioIdStr, guardarAlias = false) => {
+      const socioId = socioIdStr ? Number(socioIdStr) : null;
+      await tauriInvoke("asignar_socio_movimiento_bancario", { movimientoId, socioId, guardarAlias });
+      setStatus(`Movimiento #${movimientoId} actualizado.`);
+      await cargarBancos();
+    };
+
+    window.recordarAliasMovimientoUI = async (movimientoId) => {
+      const sel = document.getElementById(`selSocioMov_${movimientoId}`);
+      if (!sel || !sel.value) {
+        setStatus("Selecciona primero un socio para guardar el alias.");
+        return;
+      }
+      await window.asignarSocioMovimientoUI(movimientoId, sel.value, true);
+      setStatus(`Alias guardado para el movimiento #${movimientoId}.`);
+    };
 
     document.getElementById("archivoBancoCsv")?.addEventListener("change", async (e) => {
       const f = e.target.files?.[0];
@@ -1155,12 +1115,15 @@
 
     document.getElementById("btnImportarBanco")?.addEventListener("click", async () => {
       const contenido = document.getElementById("textoBancoCsv").value;
-      const res = await tauriInvoke("importar_movimientos_bancarios", { contenido });
+      const formato = document.getElementById("formatoBanco").value;
+      const res = await tauriInvoke("importar_extracto_bancario", { contenido, formato });
       document.getElementById("resumenBancoCsv").textContent =
         `Importados: ${res.importados} | Patrimonio neto: ${Number(res.balance.patrimonio_neto).toFixed(2)} €`;
       await cargarBancos();
       await cargarContabilidad();
     });
+
+    document.getElementById("filtroConciliacion")?.addEventListener("change", renderBancos);
 
     // Proyectos
     let proyectoSeleccionadoId = null;
@@ -1173,11 +1136,8 @@
       document.querySelector("#tablaProyectos tbody").innerHTML = proys.length
         ? proys.map((p) => `
             <tr>
-              <td>${p.id}</td>
-              <td>${escapeHtml(p.nombre)}</td>
-              <td>${escapeHtml(p.fecha_inicio)}</td>
-              <td><span class="badge">${escapeHtml(p.estado)}</span></td>
-              <td>${Number(p.presupuesto).toFixed(2)} €</td>
+              <td>${p.id}</td><td>${escapeHtml(p.nombre)}</td><td>${escapeHtml(p.fecha_inicio)}</td>
+              <td><span class="badge">${escapeHtml(p.estado)}</span></td><td>${Number(p.presupuesto).toFixed(2)} €</td>
               <td><button type="button" onclick="verParticipantes(${p.id})">Participantes</button></td>
             </tr>
           `).join("")
@@ -1208,10 +1168,8 @@
       document.querySelector("#tablaParticipantes tbody").innerHTML = parts.length
         ? parts.map((p) => `
             <tr>
-              <td>${escapeHtml(p.nombre)}</td>
-              <td>${p.es_socio ? "Sí" : "No"}</td>
-              <td>${escapeHtml(p.rol)}</td>
-              <td>${Number(p.aportacion).toFixed(2)} €</td>
+              <td>${escapeHtml(p.nombre)}</td><td>${p.es_socio ? "Sí" : "No"}</td>
+              <td>${escapeHtml(p.rol)}</td><td>${Number(p.aportacion).toFixed(2)} €</td>
             </tr>
           `).join("")
         : `<tr><td colspan="4">Sin participantes.</td></tr>`;
@@ -1340,11 +1298,8 @@
       document.querySelector("#tablaInstancias tbody").innerHTML = lista.length
         ? lista.map((inst) => `
             <tr style="cursor:pointer;" onclick="abrirExpedienteInstancia(${inst.id})">
-              <td>${inst.id}</td>
-              <td>${escapeHtml(inst.fecha_envio)}</td>
-              <td>${inst.ejercicio ?? "-"}</td>
-              <td>${escapeHtml(inst.organismo)}</td>
-              <td>${escapeHtml(inst.asunto)}</td>
+              <td>${inst.id}</td><td>${escapeHtml(inst.fecha_envio)}</td><td>${inst.ejercicio ?? "-"}</td>
+              <td>${escapeHtml(inst.organismo)}</td><td>${escapeHtml(inst.asunto)}</td>
               <td><span class="badge">${escapeHtml(inst.estado || "Presentada")}</span></td>
               <td>${(inst.etiquetas || []).map((t) => `<span class="badge">${escapeHtml(t)}</span>`).join("") || "-"}</td>
               <td>${escapeHtml(inst.expediente_ref || "-")}</td>
