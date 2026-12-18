@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Gestión de Asociación
 
 Aplicación de escritorio construida con **Rust**, **Tauri**, **SQLite** y una interfaz web ligera en **HTML/JS** para la gestión integral de una asociación.
@@ -26,3 +27,7 @@ Aplicación de escritorio construida con **Rust**, **Tauri**, **SQLite** y una i
 2. Para ejecutar en modo desarrollo desde `src-tauri`:
    ```bash
    cargo tauri dev
+=======
+# GestionAsociaciones
+software para Gestion de asociaciones. Ampas en rust
+>>>>>>> 745c6bdfaa40253d174b04aac7b4176d483e45b70ad62bdb5d219a6802ee5c99
