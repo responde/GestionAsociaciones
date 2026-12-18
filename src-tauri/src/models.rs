@@ -364,6 +364,70 @@ pub struct ConfiguracionAsociacion {
     pub directorio_instancias_pdf: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Actividad {
+    pub id: i64,
+    pub nombre: String,
+    pub tipo: String,
+    pub fecha_inicio: String,
+    pub fecha_fin: String,
+    pub horario: String,
+    pub ubicacion: String,
+    pub aforo_maximo: i64,
+    pub inscritos: i64,
+    pub via_publica: bool,
+    pub requiere_plan_emergencia: bool,
+    pub expediente_ayto: Option<String>,
+    pub estado: String,
+    pub proyecto_id: Option<i64>,
+    pub notas: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Monitor {
+    pub id: i64,
+    pub nombre: String,
+    pub apellidos: String,
+    pub dni: String,
+    pub telefono: Option<String>,
+    pub email: Option<String>,
+    pub titulacion: String,
+    pub caducidad_titulo: Option<String>,
+    pub cert_delitos_sexuales_fecha: Option<String>,
+    pub seguro_ok: bool,
+    pub estado: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ActividadMonitor {
+    pub id: i64,
+    pub actividad_id: i64,
+    pub monitor_id: i64,
+    pub monitor_nombre: String,
+    pub rol: String,
+    pub horas: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TramiteMunicipal {
+    pub id: i64,
+    pub actividad_id: i64,
+    pub actividad_nombre: String,
+    pub tipo_tramite: String,
+    pub fecha_borrador: String,
+    pub cumplimiento_ok: bool,
+    pub observaciones_normativa: String,
+    pub ruta_documento: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChecklistNormativa {
+    pub seguro_rc: bool,
+    pub primeros_auxilios: bool,
+    pub rgpd_inscripciones: bool,
+    pub plan_autoproteccion: bool,
+}
+
 impl Default for ConfiguracionAsociacion {
     fn default() -> Self {
         Self {

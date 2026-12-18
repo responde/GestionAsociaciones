@@ -105,6 +105,29 @@ fn get_configuracion(state: State<'_, DbState>) -> Result<ConfiguracionAsociacio
 }
 
 #[tauri::command]
+fn leer_icono_config_data_url(ruta: String) -> Result<String, String> {
+    let path = PathBuf::from(ruta.trim());
+    if !path.exists() || !path.is_file() {
+        return Err(format!("El icono no existe: {}", path.display()));
+    }
+    let bytes = fs::read(&path).map_err(|e| format!("Error leyendo icono: {}", e))?;
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("png")
+        .to_lowercase();
+    let mime = match ext.as_str() {
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "svg" => "image/svg+xml",
+        _ => "image/png",
+    };
+    let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
+    Ok(format!("data:{};base64,{}", mime, b64))
+}
+
+#[tauri::command]
 fn save_configuracion(
     state: State<'_, DbState>,
     configuracion: ConfiguracionAsociacion,
@@ -332,6 +355,31 @@ fn insert_activo(state: State<'_, DbState>, activo: Activo) -> Result<(), String
         .map_err(|e| format!("Error insertando activo: {}", e))
 }
 
+#[tauri::command]
+fn list_prestamos(state: State<'_, DbState>) -> Result<Vec<PrestamoActivo>, String> {
+    let db = lock_db(&state)?;
+    db.list_prestamos()
+        .map_err(|e| format!("Error listando préstamos: {}", e))
+}
+
+#[tauri::command]
+fn insert_prestamo(state: State<'_, DbState>, prestamo: PrestamoActivo) -> Result<(), String> {
+    let db = lock_db(&state)?;
+    db.insert_prestamo(&prestamo)
+        .map_err(|e| format!("Error registrando préstamo: {}", e))
+}
+
+#[tauri::command]
+fn devolver_activo(
+    state: State<'_, DbState>,
+    prestamo_id: i64,
+    fecha_devolucion: String,
+) -> Result<(), String> {
+    let db = lock_db(&state)?;
+    db.devolver_activo(prestamo_id, &fecha_devolucion)
+        .map_err(|e| format!("Error devolviendo activo: {}", e))
+}
+
 // ============================================================================
 // Instancias, Actas y Comunicados
 // ============================================================================
@@ -402,6 +450,78 @@ fn abrir_archivo_sistema(ruta_archivo: String) -> Result<(), String> {
 #[tauri::command]
 fn abrir_ruta(ruta: String) -> Result<(), String> {
     abrir_en_sistema(Path::new(&ruta))
+}
+
+// ============================================================================
+// v0.4.0: Actividades, Monitores y Generador de papeleo municipal
+// ============================================================================
+
+#[tauri::command]
+fn list_actividades(state: State<'_, DbState>) -> Result<Vec<Actividad>, String> {
+    let db = lock_db(&state)?;
+    db.list_actividades()
+        .map_err(|e| format!("Error listando actividades: {}", e))
+}
+
+#[tauri::command]
+fn insert_actividad(state: State<'_, DbState>, actividad: Actividad) -> Result<Actividad, String> {
+    let db = lock_db(&state)?;
+    db.insert_actividad(&actividad)
+        .map_err(|e| format!("Error guardando actividad: {}", e))
+}
+
+#[tauri::command]
+fn list_monitores(state: State<'_, DbState>) -> Result<Vec<Monitor>, String> {
+    let db = lock_db(&state)?;
+    db.list_monitores()
+        .map_err(|e| format!("Error listando monitores: {}", e))
+}
+
+#[tauri::command]
+fn insert_monitor(state: State<'_, DbState>, monitor: Monitor) -> Result<Monitor, String> {
+    let db = lock_db(&state)?;
+    db.insert_monitor(&monitor)
+        .map_err(|e| format!("Error guardando monitor: {}", e))
+}
+
+#[tauri::command]
+fn list_actividad_monitores(
+    state: State<'_, DbState>,
+    actividad_id: i64,
+) -> Result<Vec<ActividadMonitor>, String> {
+    let db = lock_db(&state)?;
+    db.list_actividad_monitores(actividad_id)
+        .map_err(|e| format!("Error listando monitores asignados: {}", e))
+}
+
+#[tauri::command]
+fn asignar_monitor_actividad(
+    state: State<'_, DbState>,
+    actividad_id: i64,
+    monitor_id: i64,
+    rol: String,
+    horas: f64,
+) -> Result<ActividadMonitor, String> {
+    let db = lock_db(&state)?;
+    db.asignar_monitor_actividad(actividad_id, monitor_id, &rol, horas)
+}
+
+#[tauri::command]
+fn list_tramites_municipales(state: State<'_, DbState>) -> Result<Vec<TramiteMunicipal>, String> {
+    let db = lock_db(&state)?;
+    db.list_tramites_municipales()
+        .map_err(|e| format!("Error listando trámites municipales: {}", e))
+}
+
+#[tauri::command]
+fn generar_tramite_municipal(
+    state: State<'_, DbState>,
+    actividad_id: i64,
+    tipo_tramite: String,
+    checklist: ChecklistNormativa,
+) -> Result<TramiteMunicipal, String> {
+    let db = lock_db(&state)?;
+    db.generar_tramite_municipal(actividad_id, &tipo_tramite, &checklist)
 }
 
 // ============================================================================
@@ -833,6 +953,7 @@ pub fn run() {
         .manage(DbState(Mutex::new(db)))
         .invoke_handler(tauri::generate_handler![
             get_configuracion,
+            leer_icono_config_data_url,
             save_configuracion,
             list_socios,
             insert_socio,
@@ -853,12 +974,23 @@ pub fn run() {
             insert_proyecto,
             list_activos,
             insert_activo,
+            list_prestamos,
+            insert_prestamo,
+            devolver_activo,
             list_instancias,
             insert_instancia,
             list_actas,
             insert_acta,
             list_comunicados,
             insert_comunicado,
+            list_actividades,
+            insert_actividad,
+            list_monitores,
+            insert_monitor,
+            list_actividad_monitores,
+            asignar_monitor_actividad,
+            list_tramites_municipales,
+            generar_tramite_municipal,
             abrir_archivo_sistema,
             abrir_ruta,
             generar_informe,

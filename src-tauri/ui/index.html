@@ -39,18 +39,14 @@
       display: grid; place-items: center; font-weight: 700;
       overflow: hidden;
     }
-    .brand-badge img {
-      width: 100%; height: 100%; object-fit: cover; display: block;
-    }
+    .brand-badge img { width: 100%; height: 100%; object-fit: cover; display: block; }
     .logo-preview-box {
       width: 64px; height: 64px; border-radius: 10px;
       border: 1px solid var(--border); background: #f8fafc;
       display: grid; place-items: center; overflow: hidden;
       font-weight: 700; color: var(--primary);
     }
-    .logo-preview-box img {
-      width: 100%; height: 100%; object-fit: cover; display: block;
-    }
+    .logo-preview-box img { width: 100%; height: 100%; object-fit: cover; display: block; }
     .layout {
       display: grid;
       grid-template-columns: 220px 1fr;
@@ -155,6 +151,7 @@
       <button type="button" data-view="bancos">Bancos</button>
       <button type="button" data-view="proyectos">Proyectos</button>
       <button type="button" data-view="activos">Activos</button>
+      <button type="button" data-view="actividades">Actividades y Papeleo</button>
       <button type="button" data-view="instancias">Instancias</button>
       <button type="button" data-view="actas">Actas y Comunicados</button>
       <button type="button" data-view="informes">Informes</button>
@@ -184,7 +181,7 @@
         </div>
       </section>
 
-      <!-- SOCIOS (ALTA + EDICIÓN COMPLETA) -->
+      <!-- SOCIOS -->
       <section id="view-socios" class="view">
         <div class="card" id="cardFormSocio">
           <h2 id="tituloFormSocio">Nuevo socio</h2>
@@ -415,6 +412,105 @@
         </div>
       </section>
 
+      <!-- v0.4.0: ACTIVIDADES, MONITORES Y GENERADOR DE PAPELEO MUNICIPAL -->
+      <section id="view-actividades" class="view">
+        <div class="card">
+          <h2>Actividades</h2>
+          <form id="formActividad">
+            <div class="row">
+              <label style="flex:1;min-width:13rem;">Nombre <input id="actNombre" required /></label>
+              <label>Tipo <input id="actTipo" value="Campamento" /></label>
+              <label>Inicio <input id="actInicio" type="date" required /></label>
+              <label>Fin <input id="actFin" type="date" required /></label>
+              <label>Horario <input id="actHorario" placeholder="09:00 - 14:00" /></label>
+            </div>
+            <div class="row">
+              <label style="flex:1;min-width:14rem;">Ubicación <input id="actUbicacion" required /></label>
+              <label>Aforo <input id="actAforo" type="number" min="0" value="30" /></label>
+              <label>Inscritos <input id="actInscritos" type="number" min="0" value="0" /></label>
+              <label>Expediente Ayto. <input id="actExpediente" /></label>
+              <label class="inline"><input type="checkbox" id="actViaPublica" /> Vía pública</label>
+              <label class="inline"><input type="checkbox" id="actPlanEmergencia" /> Plan emergencia</label>
+              <button type="submit" class="primary">Crear actividad</button>
+            </div>
+          </form>
+          <div class="table-wrap">
+            <table id="tablaActividades">
+              <thead><tr><th>ID</th><th>Actividad</th><th>Fechas</th><th>Ubicación</th><th>Ratio (1:10)</th><th>Estado</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Monitores y habilitaciones</h2>
+          <form id="formMonitor">
+            <div class="row">
+              <label>Nombre <input id="monNombre" required /></label>
+              <label>Apellidos <input id="monApellidos" required /></label>
+              <label>DNI <input id="monDni" required /></label>
+              <label>Titulación <input id="monTitulacion" required /></label>
+              <label>Caducidad título <input id="monCadTitulo" type="date" /></label>
+              <label>Cert. delitos sexuales <input id="monCertSex" type="date" /></label>
+              <label class="inline"><input type="checkbox" id="monSeguroOk" checked /> Seguro OK</label>
+              <button type="submit" class="primary">Añadir monitor</button>
+            </div>
+          </form>
+          <div class="table-wrap">
+            <table id="tablaMonitores">
+              <thead><tr><th>ID</th><th>Monitor</th><th>Titulación</th><th>Caducidad</th><th>Delitos sexuales</th><th>Seguro</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Asignación a actividad y Generador de papeleo municipal</h2>
+          <div class="row">
+            <label style="flex:1;min-width:14rem;">Actividad
+              <select id="selActividadGestion"></select>
+            </label>
+            <label style="flex:1;min-width:14rem;">Monitor
+              <select id="selMonitorAsignar"></select>
+            </label>
+            <label>Rol <input id="asignRol" value="Coordinador/a" /></label>
+            <label>Horas <input id="asignHoras" type="number" step="0.5" value="10" style="width:6rem;" /></label>
+            <button type="button" class="primary" id="btnAsignarMonitor">Asignar monitor</button>
+          </div>
+          <div class="table-wrap">
+            <table id="tablaAsignaciones">
+              <thead><tr><th>ID</th><th>Monitor</th><th>Rol</th><th>Horas</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+
+          <hr style="border:0;border-top:1px solid var(--border);margin:1rem 0;" />
+
+          <div class="row">
+            <label style="min-width:15rem;">Tipo de trámite
+              <select id="tramiteTipo">
+                <option value="Declaración responsable">Declaración responsable</option>
+                <option value="Solicitud ocupación vía pública">Solicitud ocupación vía pública</option>
+                <option value="Comunicación actividad juvenil">Comunicación actividad juvenil</option>
+              </select>
+            </label>
+            <label class="inline"><input type="checkbox" id="chkSeguroRc" checked /> Seguro RC</label>
+            <label class="inline"><input type="checkbox" id="chkPrimerosAux" checked /> Primeros auxilios</label>
+            <label class="inline"><input type="checkbox" id="chkRgpd" checked /> RGPD inscripciones</label>
+            <label class="inline"><input type="checkbox" id="chkAutoproteccion" /> Plan autoprotección</label>
+            <button type="button" class="primary" id="btnGenerarTramite">Generar borrador municipal</button>
+          </div>
+          <p id="tramiteEstado" class="muted"></p>
+          <div class="table-wrap">
+            <table id="tablaTramites">
+              <thead><tr><th>ID</th><th>Fecha</th><th>Actividad</th><th>Trámite</th><th>Cumplimiento</th><th>Acciones</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <pre id="tramiteVistaPrevia" class="preview" style="display:none;"></pre>
+        </div>
+      </section>
+
       <!-- INSTANCIAS -->
       <section id="view-instancias" class="view">
         <div class="card">
@@ -593,6 +689,9 @@
     let actasCache = [];
     let comunicadosCache = [];
     let informesCache = [];
+    let actividadesCache = [];
+    let monitoresCache = [];
+    let tramitesCache = [];
     let informeSeleccionado = null;
 
     function hoyIso() {
@@ -648,7 +747,6 @@
       });
     }
 
-    // Navegación
     document.querySelectorAll("#menu button[data-view]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const view = btn.dataset.view;
@@ -844,18 +942,11 @@
         rgpd_version: document.getElementById("socioRgpdVersion").value.trim() || null,
       };
       await runAction(async () => {
-        if (editId > 0) {
-          await tauriInvoke("update_socio", { socio });
-        } else {
-          await tauriInvoke("insert_socio", { socio });
-        }
+        if (editId > 0) await tauriInvoke("update_socio", { socio });
+        else await tauriInvoke("insert_socio", { socio });
         resetFormSocio();
         await cargarSocios();
-      }, {
-        okMsg: editId > 0 ? "Socio actualizado." : "Socio creado.",
-        errMsg: "Error guardando socio",
-        targetId: "socioEstadoMsg",
-      });
+      }, { okMsg: editId > 0 ? "Socio actualizado." : "Socio creado.", errMsg: "Error guardando socio", targetId: "socioEstadoMsg" });
     });
 
     // Cuotas
@@ -902,7 +993,7 @@
       }, { okMsg: `Cuotas generadas para ${String(mes).padStart(2, "0")}/${ano}.`, errMsg: "Error generando cuotas", targetId: "cuotasEstado" });
     });
 
-    // Contabilidad (con asociación a proyecto)
+    // Contabilidad
     async function cargarContabilidad() {
       const [bal, partidas] = await Promise.all([
         tauriInvoke("get_balance"),
@@ -947,7 +1038,7 @@
       }, { okMsg: "Partida guardada.", errMsg: "Error guardando partida" });
     });
 
-    // Bancos + Conciliación
+    // Bancos
     async function cargarBancos() {
       bancosCache = await tauriInvoke("list_movimientos_bancarios");
       const tbody = document.querySelector("#tablaBancos tbody");
@@ -975,7 +1066,6 @@
       document.getElementById("concilSocioSelect").value = mov.socio_id ? String(mov.socio_id) : "";
       document.getElementById("cardConciliacion").style.display = "block";
       await cargarCuotasSugeridas(mov.id);
-      document.getElementById("cardConciliacion")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
 
     async function cargarCuotasSugeridas(movId) {
@@ -1004,11 +1094,7 @@
       const socioVal = Number(document.getElementById("concilSocioSelect").value || 0);
       const guardarAlias = Boolean(document.getElementById("concilGuardarAlias").checked);
       await runAction(async () => {
-        await tauriInvoke("asignar_socio_movimiento_bancario", {
-          movimientoId: movId,
-          socioId: socioVal > 0 ? socioVal : null,
-          guardarAlias,
-        });
+        await tauriInvoke("asignar_socio_movimiento_bancario", { movimientoId: movId, socioId: socioVal > 0 ? socioVal : null, guardarAlias });
         await cargarBancos();
       }, { okMsg: "Socio asignado al movimiento.", errMsg: "Error asignando socio", targetId: "bancoEstado" });
     });
@@ -1023,12 +1109,7 @@
       const cuotaVal = Number(document.getElementById("concilCuotaSelect").value || 0);
       const guardarAlias = Boolean(document.getElementById("concilGuardarAlias").checked);
       await runAction(async () => {
-        await tauriInvoke("conciliar_movimiento_con_cuota", {
-          movimientoId: movId,
-          socioId,
-          cuotaId: cuotaVal > 0 ? cuotaVal : null,
-          guardarAlias,
-        });
+        await tauriInvoke("conciliar_movimiento_con_cuota", { movimientoId: movId, socioId, cuotaId: cuotaVal > 0 ? cuotaVal : null, guardarAlias });
         await Promise.all([cargarBancos(), cargarCuotasPendientes()]);
       }, { okMsg: "Movimiento conciliado con cuota.", errMsg: "Error conciliando cuota", targetId: "bancoEstado" });
     });
@@ -1211,7 +1292,218 @@
       }, { okMsg: "Activo guardado.", errMsg: "Error guardando activo" });
     });
 
-    // Instancias (transparencia y control de plazos)
+    // v0.4.0: Actividades, Monitores y Papeleo municipal
+    async function cargarActividades() {
+      actividadesCache = await tauriInvoke("list_actividades").catch(() => []);
+      const tbody = document.querySelector("#tablaActividades tbody");
+      if (tbody) {
+        tbody.innerHTML = actividadesCache.length
+          ? actividadesCache.map((a) => {
+              const req = a.inscritos > 0 ? Math.ceil(a.inscritos / 10) : 0;
+              return `
+                <tr>
+                  <td>${a.id}</td>
+                  <td><strong>${escapeHtml(a.nombre)}</strong><br><span class="muted">${escapeHtml(a.tipo)}</span></td>
+                  <td>${escapeHtml(a.fecha_inicio)} → ${escapeHtml(a.fecha_fin)}</td>
+                  <td>${escapeHtml(a.ubicacion)}</td>
+                  <td>${a.inscritos} insc. (req. ${req} mon.)</td>
+                  <td>${escapeHtml(a.estado)}</td>
+                </tr>
+              `;
+            }).join("")
+          : `<tr><td colspan="6">Sin actividades.</td></tr>`;
+      }
+      const sel = document.getElementById("selActividadGestion");
+      if (sel) {
+        const prev = sel.value;
+        sel.innerHTML = actividadesCache.map((a) =>
+          `<option value="${a.id}">#${a.id} · ${escapeHtml(a.nombre)}</option>`
+        ).join("");
+        if (prev && actividadesCache.some((a) => String(a.id) === prev)) sel.value = prev;
+      }
+      await cargarAsignacionesActividad();
+    }
+
+    async function cargarMonitores() {
+      monitoresCache = await tauriInvoke("list_monitores").catch(() => []);
+      const hoy = hoyIso();
+      const tbody = document.querySelector("#tablaMonitores tbody");
+      if (tbody) {
+        tbody.innerHTML = monitoresCache.length
+          ? monitoresCache.map((m) => {
+              const cadOk = !m.caducidad_titulo || m.caducidad_titulo >= hoy;
+              const certOk = Boolean(m.cert_delitos_sexuales_fecha);
+              return `
+                <tr>
+                  <td>${m.id}</td>
+                  <td><strong>${escapeHtml(m.apellidos)}, ${escapeHtml(m.nombre)}</strong> (${escapeHtml(m.dni)})</td>
+                  <td>${escapeHtml(m.titulacion)}</td>
+                  <td><span class="badge ${cadOk ? "ok" : "danger"}">${escapeHtml(m.caducidad_titulo || "-")}</span></td>
+                  <td><span class="badge ${certOk ? "ok" : "danger"}">${escapeHtml(m.cert_delitos_sexuales_fecha || "Pendiente")}</span></td>
+                  <td><span class="badge ${m.seguro_ok ? "ok" : "danger"}">${m.seguro_ok ? "OK" : "No"}</span></td>
+                </tr>
+              `;
+            }).join("")
+          : `<tr><td colspan="6">Sin monitores.</td></tr>`;
+      }
+      const sel = document.getElementById("selMonitorAsignar");
+      if (sel) {
+        sel.innerHTML = monitoresCache.map((m) =>
+          `<option value="${m.id}">#${m.id} · ${escapeHtml(m.apellidos)}, ${escapeHtml(m.nombre)}</option>`
+        ).join("");
+      }
+    }
+
+    async function cargarAsignacionesActividad() {
+      const actId = Number(document.getElementById("selActividadGestion")?.value || 0);
+      const tbody = document.querySelector("#tablaAsignaciones tbody");
+      if (!tbody) return;
+      if (!actId) {
+        tbody.innerHTML = `<tr><td colspan="4">Selecciona una actividad.</td></tr>`;
+        return;
+      }
+      const lista = await tauriInvoke("list_actividad_monitores", { actividadId: actId }).catch(() => []);
+      tbody.innerHTML = lista.length
+        ? lista.map((x) => `
+            <tr>
+              <td>${x.id}</td>
+              <td>${escapeHtml(x.monitor_nombre)}</td>
+              <td>${escapeHtml(x.rol)}</td>
+              <td>${Number(x.horas || 0).toFixed(1)} h</td>
+            </tr>
+          `).join("")
+        : `<tr><td colspan="4">Sin monitores asignados.</td></tr>`;
+    }
+
+    async function cargarTramites() {
+      tramitesCache = await tauriInvoke("list_tramites_municipales").catch(() => []);
+      const tbody = document.querySelector("#tablaTramites tbody");
+      if (!tbody) return;
+      tbody.innerHTML = tramitesCache.length
+        ? tramitesCache.map((t) => `
+            <tr>
+              <td>${t.id}</td>
+              <td>${escapeHtml(t.fecha_borrador)}</td>
+              <td>${escapeHtml(t.actividad_nombre)}</td>
+              <td>${escapeHtml(t.tipo_tramite)}</td>
+              <td><span class="badge ${t.cumplimiento_ok ? "ok" : "danger"}">${t.cumplimiento_ok ? "OK" : "Revisar"}</span></td>
+              <td>
+                <button type="button" data-tramite-ver="${t.id}">Ver</button>
+                <button type="button" data-tramite-abrir="${escapeHtml(t.ruta_documento)}">Abrir</button>
+              </td>
+            </tr>
+          `).join("")
+        : `<tr><td colspan="6">Sin borradores generados.</td></tr>`;
+    }
+
+    document.getElementById("formActividad")?.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const proyId = Number(document.getElementById("partidaProyecto")?.value || 0) || null;
+      const actividad = {
+        id: 0,
+        nombre: document.getElementById("actNombre").value.trim(),
+        tipo: document.getElementById("actTipo").value.trim() || "General",
+        fecha_inicio: document.getElementById("actInicio").value || hoyIso(),
+        fecha_fin: document.getElementById("actFin").value || hoyIso(),
+        horario: document.getElementById("actHorario").value.trim(),
+        ubicacion: document.getElementById("actUbicacion").value.trim(),
+        aforo_maximo: Number(document.getElementById("actAforo").value || 0),
+        inscritos: Number(document.getElementById("actInscritos").value || 0),
+        via_publica: Boolean(document.getElementById("actViaPublica").checked),
+        requiere_plan_emergencia: Boolean(document.getElementById("actPlanEmergencia").checked),
+        expediente_ayto: document.getElementById("actExpediente").value.trim() || null,
+        estado: "Planificada",
+        proyecto_id: proyId,
+        notas: null,
+      };
+      await runAction(async () => {
+        await tauriInvoke("insert_actividad", { actividad });
+        ev.target.reset();
+        document.getElementById("actInicio").value = hoyIso();
+        document.getElementById("actFin").value = hoyIso();
+        await cargarActividades();
+      }, { okMsg: "Actividad creada.", errMsg: "Error creando actividad", targetId: "tramiteEstado" });
+    });
+
+    document.getElementById("formMonitor")?.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const monitor = {
+        id: 0,
+        nombre: document.getElementById("monNombre").value.trim(),
+        apellidos: document.getElementById("monApellidos").value.trim(),
+        dni: document.getElementById("monDni").value.trim(),
+        telefono: null,
+        email: null,
+        titulacion: document.getElementById("monTitulacion").value.trim(),
+        caducidad_titulo: document.getElementById("monCadTitulo").value || null,
+        cert_delitos_sexuales_fecha: document.getElementById("monCertSex").value || null,
+        seguro_ok: Boolean(document.getElementById("monSeguroOk").checked),
+        estado: "Activo",
+      };
+      await runAction(async () => {
+        await tauriInvoke("insert_monitor", { monitor });
+        ev.target.reset();
+        document.getElementById("monSeguroOk").checked = true;
+        await cargarMonitores();
+      }, { okMsg: "Monitor guardado.", errMsg: "Error guardando monitor", targetId: "tramiteEstado" });
+    });
+
+    document.getElementById("selActividadGestion")?.addEventListener("change", cargarAsignacionesActividad);
+
+    document.getElementById("btnAsignarMonitor")?.addEventListener("click", async () => {
+      const actividadId = Number(document.getElementById("selActividadGestion").value || 0);
+      const monitorId = Number(document.getElementById("selMonitorAsignar").value || 0);
+      const rol = document.getElementById("asignRol").value.trim() || "Monitor";
+      const horas = Number(document.getElementById("asignHoras").value || 0);
+      if (!actividadId || !monitorId) return;
+      await runAction(async () => {
+        await tauriInvoke("asignar_monitor_actividad", { actividadId, monitorId, rol, horas });
+        await Promise.all([cargarAsignacionesActividad(), cargarActividades()]);
+      }, { okMsg: "Monitor asignado.", errMsg: "Error asignando monitor", targetId: "tramiteEstado" });
+    });
+
+    document.getElementById("btnGenerarTramite")?.addEventListener("click", async () => {
+      const actividadId = Number(document.getElementById("selActividadGestion").value || 0);
+      if (!actividadId) return;
+      const tipoTramite = document.getElementById("tramiteTipo").value;
+      const checklist = {
+        seguro_rc: Boolean(document.getElementById("chkSeguroRc").checked),
+        primeros_auxilios: Boolean(document.getElementById("chkPrimerosAux").checked),
+        rgpd_inscripciones: Boolean(document.getElementById("chkRgpd").checked),
+        plan_autoproteccion: Boolean(document.getElementById("chkAutoproteccion").checked),
+      };
+      await runAction(async () => {
+        const res = await tauriInvoke("generar_tramite_municipal", { actividadId, tipoTramite, checklist });
+        setFieldMsg("tramiteEstado", `${res.observaciones_normativa} — ${res.ruta_documento}`, !res.cumplimiento_ok);
+        await cargarTramites();
+        const pre = document.getElementById("tramiteVistaPrevia");
+        const html = await tauriInvoke("leer_informe", { rutaArchivo: res.ruta_documento }).catch(() => "");
+        pre.style.display = "block";
+        pre.textContent = html || res.ruta_documento;
+      }, { okMsg: "Borrador municipal generado.", errMsg: "Error generando trámite", targetId: "tramiteEstado" });
+    });
+
+    document.querySelector("#tablaTramites tbody")?.addEventListener("click", async (ev) => {
+      const verBtn = ev.target.closest("button[data-tramite-ver]");
+      if (verBtn) {
+        const t = tramitesCache.find((x) => Number(x.id) === Number(verBtn.dataset.tramiteVer));
+        if (!t) return;
+        const pre = document.getElementById("tramiteVistaPrevia");
+        const html = await tauriInvoke("leer_informe", { rutaArchivo: t.ruta_documento }).catch(() => t.ruta_documento);
+        pre.style.display = "block";
+        pre.textContent = html;
+        return;
+      }
+      const abrirBtn = ev.target.closest("button[data-tramite-abrir]");
+      if (abrirBtn) {
+        await runAction(
+          () => tauriInvoke("abrir_archivo_sistema", { rutaArchivo: abrirBtn.dataset.tramiteAbrir }),
+          { okMsg: "Abriendo documento...", errMsg: "No se pudo abrir el documento", targetId: "tramiteEstado" }
+        );
+      }
+    });
+
+    // Instancias
     function sumarDiasIso(fechaIso, dias) {
       const base = fechaIso ? new Date(`${fechaIso}T00:00:00`) : new Date();
       if (Number.isNaN(base.getTime())) return null;
@@ -1234,22 +1526,16 @@
       const diasAviso = Number(document.getElementById("instDiasAviso")?.value || 5);
       const inputLimite = document.getElementById("instFechaLimite");
       const resumen = document.getElementById("instPlazoResumen");
-
       const calculada = sumarDiasIso(fechaEnvio, plazoDias);
-      if (inputLimite && !inputLimite.dataset.manual && calculada) {
-        inputLimite.value = calculada;
-      }
-
+      if (inputLimite && !inputLimite.dataset.manual && calculada) inputLimite.value = calculada;
       const limiteEfectivo = inputLimite?.value || calculada;
       const restantes = diasHastaIso(limiteEfectivo);
       if (!resumen) return;
-
       if (!esTransp && restantes === null) {
         resumen.textContent = "Instancia ordinaria sin control de plazo activo.";
         resumen.className = "muted";
         return;
       }
-
       const prefijo = esTransp ? "Solicitud de transparencia" : "Control de plazo";
       if (restantes < 0) {
         resumen.textContent = `${prefijo}: vencida hace ${Math.abs(restantes)} día(s) (límite ${limiteEfectivo}).`;
@@ -1283,18 +1569,12 @@
       const aviso = Number(i.dias_aviso ?? 5);
       const limite = i.fecha_limite_transparencia || sumarDiasIso(i.fecha_envio, plazo);
       const restantes = diasHastaIso(limite);
-
       let badge = `<span class="badge">Sin límite</span>`;
       if (limite) {
-        if (restantes < 0) {
-          badge = `<span class="badge danger">Vencido (${Math.abs(restantes)}d)</span>`;
-        } else if (restantes <= aviso) {
-          badge = `<span class="badge danger">Aviso (${restantes}d)</span>`;
-        } else {
-          badge = `<span class="badge ok">En plazo (${restantes}d)</span>`;
-        }
+        if (restantes < 0) badge = `<span class="badge danger">Vencido (${Math.abs(restantes)}d)</span>`;
+        else if (restantes <= aviso) badge = `<span class="badge danger">Aviso (${restantes}d)</span>`;
+        else badge = `<span class="badge ok">En plazo (${restantes}d)</span>`;
       }
-
       const transpTag = esTransp ? `<span class="badge ok">Transparencia</span> ` : "";
       return `${transpTag}${badge}<br><span class="muted">Límite: ${escapeHtml(limite || "-")} (${plazo}d)</span>`;
     }
@@ -1319,7 +1599,7 @@
     document.getElementById("formInstancia")?.addEventListener("submit", async (ev) => {
       ev.preventDefault();
       const fechaEnvio = document.getElementById("instFecha").value || hoyIso();
-      const esTransparencia = document.getElementById("instTransparencia")?.checked ? 1 : 0;
+      const esTransparencia = Boolean(document.getElementById("instTransparencia")?.checked);
       const plazoDias = Number(document.getElementById("instPlazoDias")?.value || 30);
       const diasAviso = Number(document.getElementById("instDiasAviso")?.value || 5);
       const fechaLimite = document.getElementById("instFechaLimite")?.value || sumarDiasIso(fechaEnvio, plazoDias);
@@ -1378,9 +1658,7 @@
                 <td>${escapeHtml(a.tipo)}</td>
                 <td><span class="muted">${escapeHtml(a.asistentes || "")}</span><br>${escapeHtml(a.acuerdos || "")}</td>
                 <td>${pdfLabel}</td>
-                <td>
-                  ${a.pdf_ruta ? `<button type="button" data-open-pdf="${rutaAttr}">Abrir PDF</button>` : ""}
-                </td>
+                <td>${a.pdf_ruta ? `<button type="button" data-open-pdf="${rutaAttr}">Abrir PDF</button>` : ""}</td>
               </tr>
             `;
           }).join("")
@@ -1401,14 +1679,8 @@
 
     document.getElementById("formActa")?.addEventListener("submit", async (ev) => {
       ev.preventDefault();
-      const fileInput = document.getElementById("actaPdfFile");
-      const file = fileInput?.files?.[0] || null;
-      let pdfBase64 = null;
-      let pdfNombre = null;
-      if (file) {
-        pdfBase64 = await fileToBase64(file);
-        pdfNombre = file.name;
-      }
+      const file = document.getElementById("actaPdfFile")?.files?.[0] || null;
+      const pdfBase64 = file ? await fileToBase64(file) : null;
       const acta = {
         id: 0,
         titulo: document.getElementById("actaTitulo").value.trim(),
@@ -1417,7 +1689,7 @@
         asistentes: document.getElementById("actaAsistentes").value.trim(),
         acuerdos: document.getElementById("actaAcuerdos").value.trim(),
         directorio_ref: configActual?.directorio_actas_pdf || "actas_asamblea",
-        pdf_nombre: pdfNombre,
+        pdf_nombre: file ? file.name : null,
         pdf_ruta: null,
       };
       await runAction(async () => {
@@ -1438,7 +1710,7 @@
             <tr>
               <td>${escapeHtml(c.fecha)}</td>
               <td>${escapeHtml(c.asunto)}</td>
-              <td>${escapeHtml(c.mensaje || c.cuerpo || c.contenido || "")}</td>
+              <td>${escapeHtml(c.mensaje || "")}</td>
             </tr>
           `).join("")
         : `<tr><td colspan="3">Sin comunicados.</td></tr>`;
@@ -1456,8 +1728,7 @@
         mensaje: document.getElementById("comCuerpo").value.trim(),
       };
       await runAction(async () => {
-        const saved = await tauriInvoke("insert_comunicado", { comunicado: item }).catch(() => null);
-        if (!saved) comunicadosCache.push({ ...item, id: Date.now() });
+        await tauriInvoke("insert_comunicado", { comunicado: item });
         ev.target.reset();
         document.getElementById("comFecha").value = hoyIso();
         await cargarComunicados();
@@ -1470,9 +1741,7 @@
       document.getElementById("informeSeleccionadoRuta").value = item?.ruta_archivo || "";
       if (item?.tipo) document.getElementById("informeTipo").value = item.tipo;
       if (item?.formato) document.getElementById("informeFormato").value = item.formato;
-      if (item) {
-        setFieldMsg("informeEstado", `Seleccionado #${item.id}: ${item.ruta_archivo || ""}`);
-      }
+      if (item) setFieldMsg("informeEstado", `Seleccionado #${item.id}: ${item.ruta_archivo || ""}`);
     }
 
     async function cargarInformesEmitidos() {
@@ -1494,37 +1763,24 @@
             </tr>
           `).join("")
         : `<tr><td colspan="6">Sin informes emitidos.</td></tr>`;
-
-      if (informeSeleccionado) {
-        const match = informesCache.find((x) => Number(x.id) === Number(informeSeleccionado.id));
-        if (match) seleccionarInforme(match);
-      }
     }
 
     document.querySelector("#tablaInformes tbody")?.addEventListener("click", async (ev) => {
       const btn = ev.target.closest("button[data-inf-action]");
       if (!btn) return;
-      const id = Number(btn.dataset.infId);
-      const item = informesCache.find((x) => Number(x.id) === id);
+      const item = informesCache.find((x) => Number(x.id) === Number(btn.dataset.infId));
       if (!item) return;
-
       seleccionarInforme(item);
-      if (btn.dataset.infAction === "preview") {
-        await abrirVistaPreviaInforme(item);
-      }
+      if (btn.dataset.infAction === "preview") await abrirVistaPreviaInforme(item);
     });
 
     async function abrirVistaPreviaInforme(item) {
-      if (!item?.ruta_archivo) {
-        setFieldMsg("informeEstado", "No hay ruta de archivo para este informe.", true);
-        return;
-      }
+      if (!item?.ruta_archivo) return;
       await runAction(async () => {
-        const contenido = await tauriInvoke("leer_informe", { rutaArchivo: item.ruta_archivo })
-          .catch(() => null);
+        const contenido = await tauriInvoke("leer_informe", { rutaArchivo: item.ruta_archivo }).catch(() => null);
         const pre = document.getElementById("informeVistaPrevia");
         pre.style.display = "block";
-        pre.textContent = contenido ?? `Informe #${item.id} (${item.tipo}, ${item.formato})\nRuta: ${item.ruta_archivo}`;
+        pre.textContent = contenido ?? `Informe #${item.id}: ${item.ruta_archivo}`;
       }, { errMsg: "Error leyendo informe", targetId: "informeEstado" });
     }
 
@@ -1532,16 +1788,10 @@
       const tipo = document.getElementById("informeTipo").value;
       const formato = document.getElementById("informeFormato").value;
       const rutaSalida = document.getElementById("informeRuta").value.trim() || null;
-
       await runAction(async () => {
         const res = await tauriInvoke("generar_informe", { tipo, formato, rutaSalida });
-        const ruta = typeof res === "string" ? res : (res?.ruta_archivo || rutaSalida || "");
-        setFieldMsg("informeEstado", `Informe generado: ${ruta}`);
         await cargarInformesEmitidos();
-        if (ruta) {
-          const found = informesCache.find((x) => x.ruta_archivo === ruta) || { id: 0, tipo, formato, ruta_archivo: ruta };
-          seleccionarInforme(found);
-        }
+        seleccionarInforme(res);
       }, { okMsg: "Informe generado.", errMsg: "Error generando informe", targetId: "informeEstado" });
     });
 
@@ -1551,19 +1801,12 @@
 
     document.getElementById("btnAbrirInforme")?.addEventListener("click", async () => {
       const ruta = document.getElementById("informeSeleccionadoRuta").value.trim();
-      if (!ruta) {
-        setFieldMsg("informeEstado", "Selecciona primero un informe de la tabla.", true);
-        return;
-      }
+      if (!ruta) return;
       await abrirVistaPreviaInforme(informeSeleccionado || { id: 0, ruta_archivo: ruta });
     });
 
     document.getElementById("btnBorrarInforme")?.addEventListener("click", async () => {
-      if (!informeSeleccionado?.id) {
-        setFieldMsg("informeEstado", "Selecciona primero un informe de la tabla.", true);
-        return;
-      }
-      if (!confirm(`¿Eliminar el registro del informe #${informeSeleccionado.id}?`)) return;
+      if (!informeSeleccionado?.id) return;
       await runAction(async () => {
         await tauriInvoke("eliminar_informe_emitido", { id: informeSeleccionado.id });
         informeSeleccionado = null;
@@ -1573,7 +1816,7 @@
       }, { okMsg: "Registro de informe eliminado.", errMsg: "Error eliminando informe", targetId: "informeEstado" });
     });
 
-    // Backups y mantenimiento
+    // Backups
     function fmtBytes(n) {
       const b = Number(n || 0);
       if (b < 1024) return `${b} B`;
@@ -1586,13 +1829,10 @@
       const items = await tauriInvoke("listar_backups", { carpeta });
       const tbody = document.querySelector("#tablaBackups tbody");
       if (!tbody) return;
-
       tbody.innerHTML = items.length
         ? items.map((b) => {
             const estado = b.formato === "db"
-              ? (b.integridad_ok
-                  ? `<span class="badge ok">SQLite OK</span>`
-                  : `<span class="badge danger">No válido</span>`)
+              ? (b.integridad_ok ? `<span class="badge ok">SQLite OK</span>` : `<span class="badge danger">No válido</span>`)
               : `<span class="badge">ZIP</span>`;
             const rutaAttr = escapeHtml(b.ruta);
             return `
@@ -1616,17 +1856,12 @@
     document.querySelector("#tablaBackups tbody")?.addEventListener("click", async (ev) => {
       const btn = ev.target.closest("button[data-action]");
       if (!btn) return;
-      const action = btn.dataset.action;
       const rutaOrigen = btn.dataset.ruta;
-      if (!rutaOrigen) return;
-
-      if (action === "select") {
+      if (btn.dataset.action === "select") {
         document.getElementById("rutaBackup").value = rutaOrigen;
-        setFieldMsg("backupEstado", `Seleccionado: ${rutaOrigen}`);
-      } else if (action === "restore") {
+      } else if (btn.dataset.action === "restore") {
         await restaurarBackupRuta(rutaOrigen);
-      } else if (action === "delete") {
-        if (!confirm(`¿Eliminar este fichero de backup?\n${rutaOrigen}`)) return;
+      } else if (btn.dataset.action === "delete") {
         await runAction(async () => {
           await tauriInvoke("eliminar_backup", { rutaArchivo: rutaOrigen });
           await cargarBackups();
@@ -1635,25 +1870,14 @@
     });
 
     async function restaurarBackupRuta(rutaOrigen) {
-      if (!confirm(`¿Restaurar la base de datos desde:\n${rutaOrigen}?`)) return;
       document.getElementById("rutaBackup").value = rutaOrigen;
       await runAction(async () => {
         await tauriInvoke("restaurar_backup", { rutaOrigen });
-        setFieldMsg("backupEstado", "Base de datos restaurada. Recargando...");
         await Promise.all([
-          cargarConfiguracion(),
-          cargarSocios(),
-          cargarCuotasPendientes(),
-          cargarContabilidad(),
-          cargarBancos(),
-          cargarProyectos(),
-          cargarActivos(),
-          cargarPrestamos(),
-          cargarInstancias(),
-          cargarActas(),
-          cargarComunicados(),
-          cargarInformesEmitidos(),
-          cargarBackups(),
+          cargarConfiguracion(), cargarSocios(), cargarCuotasPendientes(), cargarContabilidad(),
+          cargarBancos(), cargarProyectos(), cargarActivos(), cargarPrestamos(), cargarActividades(),
+          cargarMonitores(), cargarTramites(), cargarInstancias(), cargarActas(), cargarComunicados(),
+          cargarInformesEmitidos(), cargarBackups(),
         ]);
       }, { okMsg: "Base de datos restaurada.", errMsg: "Error restaurando backup", targetId: "backupEstado" });
     }
@@ -1664,41 +1888,30 @@
 
     document.getElementById("btnCrearBackupDb")?.addEventListener("click", async () => {
       const rutaDestino = document.getElementById("rutaBackup").value.trim();
-      if (!rutaDestino) {
-        setFieldMsg("backupEstado", "Indica una ruta de destino para el backup.", true);
-        return;
-      }
+      if (!rutaDestino) return;
       await runAction(async () => {
         await tauriInvoke("crear_backup", { rutaDestino });
-        setFieldMsg("backupEstado", `Backup DB creado en ${rutaDestino}`);
         await cargarBackups();
       }, { okMsg: "Backup DB creado.", errMsg: "Error creando backup DB", targetId: "backupEstado" });
     });
 
     document.getElementById("btnCrearBackupZip")?.addEventListener("click", async () => {
       const rutaZip = document.getElementById("rutaBackup").value.trim();
-      if (!rutaZip) {
-        setFieldMsg("backupEstado", "Indica una ruta de destino para el ZIP.", true);
-        return;
-      }
+      if (!rutaZip) return;
       await runAction(async () => {
-        const res = await tauriInvoke("crear_backup_zip_con_db", {
+        await tauriInvoke("crear_backup_zip_con_db", {
           rutaZip,
           directorioActasRef: configActual?.directorio_actas_pdf || "actas_asamblea",
           actas: actasCache,
           comunicados: comunicadosCache,
         });
-        setFieldMsg("backupEstado", `ZIP creado en ${res.ruta_zip} (${res.pdfs_incluidos} PDFs, ${res.total_actas} actas)`);
         await cargarBackups();
       }, { okMsg: "Backup ZIP creado.", errMsg: "Error creando backup ZIP", targetId: "backupEstado" });
     });
 
     document.getElementById("btnRestaurarBackup")?.addEventListener("click", async () => {
       const rutaOrigen = document.getElementById("rutaBackup").value.trim();
-      if (!rutaOrigen) {
-        setFieldMsg("backupEstado", "Indica la ruta del backup a restaurar.", true);
-        return;
-      }
+      if (!rutaOrigen) return;
       await restaurarBackupRuta(rutaOrigen);
     });
 
@@ -1711,25 +1924,19 @@
 
     window.addEventListener("DOMContentLoaded", () => {
       const hoy = hoyIso();
-      for (const id of ["socioFechaAlta", "partidaFecha", "proyInicio", "activoFecha", "prestamoFecha", "instFecha", "actaFecha", "comFecha"]) {
+      for (const id of [
+        "socioFechaAlta", "partidaFecha", "proyInicio", "activoFecha", "prestamoFecha",
+        "actInicio", "actFin", "instFecha", "actaFecha", "comFecha"
+      ]) {
         const el = document.getElementById(id);
         if (el && !el.value) el.value = hoy;
       }
       actualizarLimiteInstancia();
       Promise.allSettled([
-        cargarConfiguracion(),
-        cargarSocios(),
-        cargarCuotasPendientes(),
-        cargarContabilidad(),
-        cargarBancos(),
-        cargarProyectos(),
-        cargarActivos(),
-        cargarPrestamos(),
-        cargarInstancias(),
-        cargarActas(),
-        cargarComunicados(),
-        cargarInformesEmitidos(),
-        cargarBackups(),
+        cargarConfiguracion(), cargarSocios(), cargarCuotasPendientes(), cargarContabilidad(),
+        cargarBancos(), cargarProyectos(), cargarActivos(), cargarPrestamos(), cargarActividades(),
+        cargarMonitores(), cargarTramites(), cargarInstancias(), cargarActas(), cargarComunicados(),
+        cargarInformesEmitidos(), cargarBackups(),
       ]);
     });
   </script>
