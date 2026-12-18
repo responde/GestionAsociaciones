@@ -3,2760 +3,674 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <link id="appFavicon" rel="icon" href="data:," />
-  <title>Gestor Asociación · Socios, Actas e Instancias</title>
+  <title>Gestión de Asociaciones</title>
   <style>
     :root {
       --bg: #f4f6f9;
-      --surface: #ffffff;
-      --surface-alt: #f8fafc;
-      --border: #e2e8f0;
-      --text: #0f172a;
-      --muted: #64748b;
+      --card: #ffffff;
+      --text: #1f2937;
+      --muted: #6b7280;
       --primary: #1d4ed8;
       --primary-hover: #1e40af;
-      --primary-soft: #eff6ff;
-      --success: #15803d;
-      --success-soft: #f0fdf4;
-      --warning: #b45309;
-      --warning-soft: #fffbeb;
-      --danger: #b91c1c;
-      --danger-soft: #fef2f2;
-      --radius: 10px;
-      --shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+      --border: #d1d5db;
+      --badge-bg: #e5e7eb;
     }
 
-    * { box-sizing: border-box; margin: 0; padding: 0; }
+    * { box-sizing: border-box; }
 
     body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
       background: var(--bg);
       color: var(--text);
-      line-height: 1.45;
     }
 
-    .app-shell {
-      display: grid;
-      grid-template-columns: 245px 1fr;
-      min-height: 100vh;
-    }
-
-    .sidebar {
-      background: var(--surface);
-      border-right: 1px solid var(--border);
-      padding: 20px 14px;
+    header {
+      background: var(--card);
+      border-bottom: 1px solid var(--border);
+      padding: 1rem 1.5rem;
       display: flex;
-      flex-direction: column;
-      gap: 20px;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
     }
 
     .brand {
       display: flex;
       align-items: center;
-      gap: 10px;
-      padding: 0 8px;
+      gap: 0.75rem;
     }
 
     .brand-badge {
-      width: 36px;
-      height: 36px;
-      border-radius: 8px;
+      width: 42px;
+      height: 42px;
+      border-radius: 10px;
       background: var(--primary);
       color: #fff;
       display: grid;
       place-items: center;
       font-weight: 700;
-      font-size: 14px;
-      overflow: hidden;
-      flex-shrink: 0;
     }
 
-    .brand-badge img {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      display: block;
-    }
+    .brand h1 { margin: 0; font-size: 1.15rem; }
+    .brand p { margin: 0; font-size: 0.85rem; color: var(--muted); }
 
-    .brand-title { font-weight: 700; font-size: 15px; line-height: 1.2; }
-    .brand-sub { font-size: 12px; color: var(--muted); }
-
-    .nav-group { display: flex; flex-direction: column; gap: 4px; }
-
-    .nav-btn {
-      width: 100%;
-      border: 0;
-      background: transparent;
-      color: var(--text);
-      padding: 10px 12px;
-      border-radius: 8px;
-      font-size: 14px;
-      font-weight: 500;
+    nav {
       display: flex;
-      align-items: center;
-      justify-content: space-between;
-      cursor: pointer;
-      text-align: left;
-      transition: background 0.15s ease, color 0.15s ease;
+      gap: 0.5rem;
+      flex-wrap: wrap;
     }
 
-    .nav-btn:hover { background: var(--surface-alt); }
-    .nav-btn.active {
-      background: var(--primary-soft);
-      color: var(--primary);
-      font-weight: 600;
-    }
-
-    .nav-pill {
-      font-size: 11px;
-      padding: 2px 7px;
-      border-radius: 999px;
-      background: var(--border);
+    nav button {
+      border: 1px solid var(--border);
+      background: var(--card);
       color: var(--text);
+      padding: 0.5rem 0.85rem;
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: 500;
     }
 
-    .nav-btn.active .nav-pill {
+    nav button.active {
       background: var(--primary);
       color: #fff;
+      border-color: var(--primary);
     }
 
-    .sidebar-footer {
-      margin-top: auto;
-      padding: 12px;
-      border-radius: 8px;
-      background: var(--surface-alt);
+    main {
+      max-width: 1200px;
+      margin: 1.25rem auto;
+      padding: 0 1rem 2rem;
+    }
+
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    .card {
+      background: var(--card);
       border: 1px solid var(--border);
-      font-size: 12px;
+      border-radius: 12px;
+      padding: 1.1rem 1.25rem;
+      margin-bottom: 1rem;
+    }
+
+    .card h2, .card h3, .card h4, .card h5 {
+      margin-top: 0;
+    }
+
+    .row {
+      display: flex;
+      gap: 0.6rem;
+      flex-wrap: wrap;
+      align-items: end;
+      margin-bottom: 0.75rem;
+    }
+
+    label {
+      display: flex;
+      flex-direction: column;
+      gap: 0.25rem;
+      font-size: 0.85rem;
       color: var(--muted);
     }
 
-    .status-dot {
-      display: inline-block;
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      margin-right: 6px;
-      background: #16a34a;
-    }
-
-    .status-dot.demo { background: #d97706; }
-
-    .main {
-      padding: 24px 28px;
-      max-width: 1380px;
-      width: 100%;
-      margin: 0 auto;
-    }
-
-    .topbar {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 16px;
-      margin-bottom: 22px;
-      flex-wrap: wrap;
-    }
-
-    .page-title { font-size: 22px; font-weight: 700; }
-    .page-sub { font-size: 13px; color: var(--muted); margin-top: 2px; }
-
-    .actions-row { display: flex; gap: 10px; flex-wrap: wrap; }
-
-    .btn {
-      border: 1px solid var(--border);
-      background: var(--surface);
-      color: var(--text);
-      padding: 9px 14px;
+    input, select, button {
+      font: inherit;
+      padding: 0.48rem 0.65rem;
       border-radius: 8px;
-      font-size: 13px;
-      font-weight: 600;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      transition: all 0.15s ease;
+      border: 1px solid var(--border);
+      color: var(--text);
+      background: #fff;
     }
 
-    .btn:hover { background: var(--surface-alt); }
-    .btn-primary {
+    button.primary {
       background: var(--primary);
-      border-color: var(--primary);
       color: #fff;
-    }
-    .btn-primary:hover { background: var(--primary-hover); }
-    .btn-sm { padding: 6px 10px; font-size: 12px; }
-    .btn-success {
-      background: var(--success-soft);
-      border-color: #bbf7d0;
-      color: var(--success);
-    }
-    .btn-danger {
-      background: var(--danger-soft);
-      border-color: #fecaca;
-      color: var(--danger);
-    }
-
-    .kpi-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-      gap: 14px;
-      margin-bottom: 22px;
-    }
-
-    .kpi-card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 16px;
-      box-shadow: var(--shadow);
-    }
-
-    .kpi-label { font-size: 12px; color: var(--muted); font-weight: 500; }
-    .kpi-value { font-size: 24px; font-weight: 700; margin-top: 6px; }
-    .kpi-note { font-size: 12px; color: var(--muted); margin-top: 4px; }
-
-    .panel {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      box-shadow: var(--shadow);
-      overflow: hidden;
-      margin-bottom: 20px;
-    }
-
-    .panel-header {
-      padding: 14px 18px;
-      border-bottom: 1px solid var(--border);
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 12px;
-      flex-wrap: wrap;
-    }
-
-    .panel-body {
-      padding: 16px 18px;
-    }
-
-    .panel-title { font-size: 15px; font-weight: 700; }
-
-    .toolbar {
-      display: flex;
-      gap: 10px;
-      align-items: center;
-      flex-wrap: wrap;
-    }
-
-    .input, .select, .textarea {
-      border: 1px solid var(--border);
-      background: var(--surface);
-      color: var(--text);
-      border-radius: 8px;
-      padding: 8px 11px;
-      font-size: 13px;
-      font-family: inherit;
-    }
-
-    .input:focus, .select:focus, .textarea:focus {
-      outline: 2px solid var(--primary-soft);
       border-color: var(--primary);
+      cursor: pointer;
+      font-weight: 600;
     }
 
-    .table-wrap { width: 100%; overflow-x: auto; }
+    button.primary:hover { background: var(--primary-hover); }
+    button { cursor: pointer; }
 
     table {
       width: 100%;
       border-collapse: collapse;
-      font-size: 13px;
+      font-size: 0.9rem;
     }
 
     th, td {
-      padding: 11px 14px;
       border-bottom: 1px solid var(--border);
+      padding: 0.55rem 0.5rem;
       text-align: left;
-      vertical-align: middle;
+      vertical-align: top;
     }
 
-    th {
-      background: var(--surface-alt);
-      color: var(--muted);
-      font-size: 12px;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.03em;
-    }
-
-    tr:last-child td { border-bottom: 0; }
-    tr:hover td { background: #fafbfd; }
+    th { color: var(--muted); font-weight: 600; }
 
     .badge {
-      display: inline-flex;
-      align-items: center;
-      padding: 3px 9px;
-      border-radius: 999px;
-      font-size: 11px;
-      font-weight: 600;
-    }
-
-    .badge-success { background: var(--success-soft); color: var(--success); }
-    .badge-warning { background: var(--warning-soft); color: var(--warning); }
-    .badge-danger { background: var(--danger-soft); color: var(--danger); }
-    .badge-neutral { background: #f1f5f9; color: #334155; }
-    .badge-info { background: var(--primary-soft); color: var(--primary); }
-
-    .alert-banner {
-      border-radius: var(--radius);
-      padding: 12px 16px;
-      margin-bottom: 18px;
-      border: 1px solid #fcd34d;
-      background: var(--warning-soft);
-      color: #78350f;
-      font-size: 13px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 12px;
-      flex-wrap: wrap;
-    }
-
-    .alert-banner.danger {
-      border-color: #fca5a5;
-      background: var(--danger-soft);
-      color: #7f1d1d;
-    }
-
-    .grid-2 {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
-      gap: 18px;
-    }
-
-    .modal-backdrop {
-      position: fixed;
-      inset: 0;
-      background: rgba(15, 23, 42, 0.45);
-      display: none;
-      align-items: center;
-      justify-content: center;
-      padding: 18px;
-      z-index: 50;
-    }
-
-    .modal-backdrop.open { display: flex; }
-
-    .modal {
-      background: var(--surface);
-      border-radius: 12px;
-      width: 100%;
-      max-width: 680px;
-      max-height: 90vh;
-      overflow-y: auto;
-      box-shadow: 0 20px 45px rgba(15, 23, 42, 0.25);
-      border: 1px solid var(--border);
-    }
-
-    .modal-header {
-      padding: 16px 20px;
-      border-bottom: 1px solid var(--border);
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-    }
-
-    .modal-title { font-size: 16px; font-weight: 700; }
-
-    .modal-body { padding: 18px 20px; }
-
-    .form-grid {
-      display: grid;
-      grid-template-columns: repeat(2, 1fr);
-      gap: 14px;
-    }
-
-    .form-field { display: flex; flex-direction: column; gap: 5px; }
-    .form-field.full { grid-column: 1 / -1; }
-    .form-field label { font-size: 12px; font-weight: 600; color: var(--muted); }
-
-    .checkbox-row {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      padding-top: 6px;
-      font-size: 13px;
-      font-weight: 500;
-    }
-
-    .modal-footer {
-      padding: 14px 20px;
-      border-top: 1px solid var(--border);
-      display: flex;
-      justify-content: flex-end;
-      gap: 10px;
-    }
-
-    .section { display: none; }
-    .section.active { display: block; }
-
-    .empty-state {
-      padding: 32px 18px;
-      text-align: center;
-      color: var(--muted);
-      font-size: 13px;
-    }
-
-    .pdf-preview-box {
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 12px;
-      background: var(--surface-alt);
-      margin-top: 8px;
-    }
-
-    .pdf-frame {
-      width: 100%;
-      height: 360px;
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      margin-top: 8px;
-      background: #fff;
-    }
-
-    .project-meta {
-      font-size: 12px;
-      color: var(--muted);
-    }
-
-    .icon-preview-row {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      margin-top: 4px;
-    }
-
-    .tool-log {
-      margin-top: 12px;
-      padding: 10px 12px;
-      border-radius: 8px;
-      background: var(--surface-alt);
-      border: 1px solid var(--border);
-      font-size: 12px;
+      display: inline-block;
+      background: var(--badge-bg);
       color: var(--text);
-      white-space: pre-wrap;
+      padding: 0.15rem 0.48rem;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      margin-right: 0.25rem;
+      margin-bottom: 0.15rem;
     }
 
-    .toast {
-      position: fixed;
-      bottom: 20px;
-      right: 20px;
-      background: #0f172a;
-      color: #fff;
-      padding: 11px 16px;
-      border-radius: 8px;
-      font-size: 13px;
-      opacity: 0;
-      transform: translateY(8px);
-      transition: all 0.2s ease;
-      z-index: 100;
-      pointer-events: none;
-    }
-
-    .toast.show { opacity: 1; transform: translateY(0); }
-
-    @media (max-width: 860px) {
-      .app-shell { grid-template-columns: 1fr; }
-      .sidebar { border-right: 0; border-bottom: 1px solid var(--border); }
-      .form-grid { grid-template-columns: 1fr; }
-    }
+    .muted { color: var(--muted); font-size: 0.88rem; }
+    .status-msg { min-height: 1.2rem; font-size: 0.9rem; color: var(--primary); }
+    code { background: #f3f4f6; padding: 0.1rem 0.3rem; border-radius: 4px; font-size: 0.82rem; }
   </style>
 </head>
 <body>
-  <div class="app-shell">
-    <aside class="sidebar">
-      <div class="brand">
-        <div class="brand-badge" id="sidebarIconBox">GA</div>
-        <div>
-          <div class="brand-title" id="sidebarNombre">Gestor Asociación</div>
-          <div class="brand-sub" id="sidebarSubtitulo">Socios, Actas e Instancias</div>
-        </div>
-      </div>
-
-      <nav class="nav-group" id="navMenu">
-        <button class="nav-btn active" data-section="dashboard">
-          <span>Panel general</span>
-        </button>
-        <button class="nav-btn" data-section="socios">
-          <span>Socios y cuotas</span>
-          <span class="nav-pill" id="pillSocios">0</span>
-        </button>
-        <button class="nav-btn" data-section="actas">
-          <span>Actas y comunicados</span>
-          <span class="nav-pill" id="pillActas">0</span>
-        </button>
-        <button class="nav-btn" data-section="instancias">
-          <span>Instancias organismos</span>
-          <span class="nav-pill" id="pillInstancias">0</span>
-        </button>
-        <button class="nav-btn" data-section="contabilidad">
-          <span>Contabilidad y proyectos</span>
-        </button>
-        <button class="nav-btn" data-section="inventario">
-          <span>Inventario y préstamos</span>
-        </button>
-        <button class="nav-btn" data-section="tools">
-          <span>Tools · Backups y BD</span>
-        </button>
-      </nav>
-
-      <div class="sidebar-footer">
-        <div><span class="status-dot" id="backendDot"></span><strong id="backendLabel">Conectando...</strong></div>
-        <div style="margin-top:6px;">Los campos se guardan en SQLite (<code>asociacion.db</code>) y los PDF en el directorio configurado.</div>
-      </div>
-    </aside>
-
-    <main class="main">
-      <div class="topbar">
-        <div>
-          <h1 class="page-title" id="pageTitle">Panel general</h1>
-          <p class="page-sub" id="pageSub">Resumen de actividad, vencimientos de transparencia y estado de la asociación</p>
-        </div>
-        <div class="actions-row">
-          <button class="btn" id="btnConfiguracion">⚙ Configuración</button>
-          <button class="btn" id="btnNuevaActa">+ Nueva acta</button>
-          <button class="btn" id="btnNuevoComunicado">+ Comunicado</button>
-          <button class="btn btn-primary" id="btnNuevaInstancia">+ Nueva instancia</button>
-        </div>
-      </div>
-
-      <div id="alertasPlazoContainer"></div>
-
-      <!-- SECCIÓN 1: DASHBOARD -->
-      <section class="section active" id="sec-dashboard">
-        <div class="kpi-grid">
-          <div class="kpi-card">
-            <div class="kpi-label">Socios activos</div>
-            <div class="kpi-value" id="kpiSociosActivos">0</div>
-            <div class="kpi-note" id="kpiSociosTotal">0 registrados en total</div>
-          </div>
-          <div class="kpi-card">
-            <div class="kpi-label">Cuotas pendientes</div>
-            <div class="kpi-value" id="kpiCuotasPendientes">0</div>
-            <div class="kpi-note" id="kpiImportePendiente">0,00 € por cobrar</div>
-          </div>
-          <div class="kpi-card">
-            <div class="kpi-label">Actas archivadas</div>
-            <div class="kpi-value" id="kpiActas">0</div>
-            <div class="kpi-note" id="kpiComunicados">0 comunicados emitidos</div>
-          </div>
-          <div class="kpi-card">
-            <div class="kpi-label">Instancias a organismos</div>
-            <div class="kpi-value" id="kpiInstancias">0</div>
-            <div class="kpi-note" id="kpiTransparenciaAvisos">0 avisos de transparencia</div>
-          </div>
-        </div>
-
-        <div class="grid-2">
-          <div class="panel">
-            <div class="panel-header">
-              <span class="panel-title">Control de plazos de transparencia</span>
-              <button class="btn btn-sm" onclick="irSeccion('instancias')">Ver todas</button>
-            </div>
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Organismo / Asunto</th>
-                    <th>Envío</th>
-                    <th>Límite</th>
-                    <th>Estado aviso</th>
-                  </tr>
-                </thead>
-                <tbody id="dashTransparenciaBody"></tbody>
-              </table>
-            </div>
-          </div>
-
-          <div class="panel">
-            <div class="panel-header">
-              <span class="panel-title">Últimas actas y comunicados</span>
-              <button class="btn btn-sm" onclick="irSeccion('actas')">Gestionar</button>
-            </div>
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Título / Asunto</th>
-                    <th>Tipo</th>
-                    <th>Fecha</th>
-                  </tr>
-                </thead>
-                <tbody id="dashActasBody"></tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- SECCIÓN 2: SOCIOS Y CUOTAS -->
-      <section class="section" id="sec-socios">
-        <div class="panel">
-          <div class="panel-header">
-            <span class="panel-title">Directorio de socios</span>
-            <div class="toolbar">
-              <input type="text" class="input" id="filtroSocios" placeholder="Buscar socio o DNI..." />
-              <button class="btn btn-primary btn-sm" onclick="openModal('modalSocio')">+ Nuevo socio</button>
-            </div>
-          </div>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Nombre y apellidos</th>
-                  <th>DNI</th>
-                  <th>Cuota</th>
-                  <th>Periodicidad</th>
-                  <th>Estado</th>
-                  <th>Familiares</th>
-                </tr>
-              </thead>
-              <tbody id="sociosBody"></tbody>
-            </table>
-          </div>
-        </div>
-
-        <div class="panel">
-          <div class="panel-header">
-            <span class="panel-title">Cuotas pendientes de cobro</span>
-          </div>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Socio</th>
-                  <th>Periodo</th>
-                  <th>Importe</th>
-                  <th>Forma de pago</th>
-                  <th>Acción</th>
-                </tr>
-              </thead>
-              <tbody id="cuotasBody"></tbody>
-            </table>
-          </div>
-        </div>
-      </section>
-
-      <!-- SECCIÓN 3: ACTAS Y COMUNICADOS -->
-      <section class="section" id="sec-actas">
-        <div class="panel">
-          <div class="panel-header">
-            <span class="panel-title">Actas de asamblea y junta</span>
-            <div class="toolbar">
-              <input type="text" class="input" id="filtroActas" placeholder="Buscar acta o acuerdo..." />
-              <button class="btn btn-primary btn-sm" onclick="openModal('modalActa')">+ Nueva acta</button>
-            </div>
-          </div>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Fecha</th>
-                  <th>Tipo</th>
-                  <th>Título</th>
-                  <th>PDF / Directorio</th>
-                  <th>Acciones</th>
-                </tr>
-              </thead>
-              <tbody id="actasBody"></tbody>
-            </table>
-          </div>
-        </div>
-
-        <div class="panel">
-          <div class="panel-header">
-            <span class="panel-title">Comunicados a socios</span>
-            <button class="btn btn-primary btn-sm" onclick="openModal('modalComunicado')">+ Nuevo comunicado</button>
-          </div>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Fecha</th>
-                  <th>Asunto</th>
-                  <th>Canal</th>
-                  <th>Acta vinculada</th>
-                  <th>Acciones</th>
-                </tr>
-              </thead>
-              <tbody id="comunicadosBody"></tbody>
-            </table>
-          </div>
-        </div>
-      </section>
-
-      <!-- SECCIÓN 4: INSTANCIAS A ORGANISMOS -->
-      <section class="section" id="sec-instancias">
-        <div class="panel">
-          <div class="panel-header">
-            <span class="panel-title">Instancias enviadas a organismos públicos</span>
-            <div class="toolbar">
-              <select class="select" id="filtroOrganismo">
-                <option value="">Todos los organismos</option>
-                <option value="Ayuntamiento">Ayuntamiento</option>
-                <option value="Consejo de Transparencia">Consejo de Transparencia</option>
-                <option value="Registro de Asociaciones">Registro de Asociaciones</option>
-                <option value="Junta / Comunidad Autónoma">Junta / Comunidad Autónoma</option>
-                <option value="Otro organismo">Otro organismo</option>
-              </select>
-              <label class="checkbox-row" style="padding-top:0;">
-                <input type="checkbox" id="filtroSoloTransparencia" />
-                Solo solicitudes de transparencia
-              </label>
-              <button class="btn btn-primary btn-sm" onclick="openModal('modalInstancia')">+ Nueva instancia</button>
-            </div>
-          </div>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Fecha envío</th>
-                  <th>Organismo</th>
-                  <th>Asunto</th>
-                  <th>Transparencia / Plazo</th>
-                  <th>Aviso plazo</th>
-                  <th>PDF / Directorio</th>
-                  <th>Acciones</th>
-                </tr>
-              </thead>
-              <tbody id="instanciasBody"></tbody>
-            </table>
-          </div>
-        </div>
-      </section>
-
-      <!-- SECCIÓN 5: CONTABILIDAD Y PROYECTOS -->
-      <section class="section" id="sec-contabilidad">
-        <div class="kpi-grid">
-          <div class="kpi-card">
-            <div class="kpi-label">Saldo en cuenta (activo)</div>
-            <div class="kpi-value" id="kpiSaldoCuenta">0,00 €</div>
-            <div class="kpi-note">Movimientos bancarios</div>
-          </div>
-          <div class="kpi-card">
-            <div class="kpi-label">Patrimonio neto estimado</div>
-            <div class="kpi-value" id="kpiPatrimonio">0,00 €</div>
-            <div class="kpi-note">Partidas y saldo</div>
-          </div>
-          <div class="kpi-card">
-            <div class="kpi-label">Proyectos registrados</div>
-            <div class="kpi-value" id="kpiProyectos">0</div>
-            <div class="kpi-note">Iniciativas de la asociación</div>
-          </div>
-        </div>
-
-        <div class="grid-2">
-          <div class="panel">
-            <div class="panel-header">
-              <span class="panel-title">Partidas contables</span>
-              <button class="btn btn-sm btn-primary" onclick="abrirModalPartida()">+ Nueva partida</button>
-            </div>
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Fecha</th>
-                    <th>Descripción</th>
-                    <th>Proyecto</th>
-                    <th>Tipo</th>
-                    <th>Importe</th>
-                  </tr>
-                </thead>
-                <tbody id="partidasBody"></tbody>
-              </table>
-            </div>
-          </div>
-
-          <div class="panel">
-            <div class="panel-header">
-              <span class="panel-title">Proyectos</span>
-              <button class="btn btn-sm btn-primary" onclick="openModal('modalProyecto')">+ Nuevo proyecto</button>
-            </div>
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Nombre</th>
-                    <th>Inicio</th>
-                    <th>Estado</th>
-                    <th>Presupuesto</th>
-                  </tr>
-                </thead>
-                <tbody id="proyectosBody"></tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-
-        <div class="panel">
-          <div class="panel-header">
-            <span class="panel-title">Ejecución presupuestaria por proyecto</span>
-          </div>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Proyecto</th>
-                  <th>Presupuesto</th>
-                  <th>Ingresos</th>
-                  <th>Gastos</th>
-                  <th>Saldo</th>
-                  <th>% Ejecutado</th>
-                </tr>
-              </thead>
-              <tbody id="ejecucionProyectosBody"></tbody>
-            </table>
-          </div>
-        </div>
-
-        <div class="panel">
-          <div class="panel-header">
-            <span class="panel-title">Cierre y resumen anual (memoria económica)</span>
-          </div>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Año</th>
-                  <th>Ingresos partidas</th>
-                  <th>Cuotas cobradas</th>
-                  <th>Gastos partidas</th>
-                  <th>Resultado neto</th>
-                </tr>
-              </thead>
-              <tbody id="resumenAnualBody"></tbody>
-            </table>
-          </div>
-        </div>
-      </section>
-
-      <!-- SECCIÓN 6: INVENTARIO Y PRÉSTAMOS -->
-      <section class="section" id="sec-inventario">
-        <div class="panel">
-          <div class="panel-header">
-            <span class="panel-title">Inventario de activos</span>
-            <button class="btn btn-sm btn-primary" onclick="openModal('modalActivo')">+ Nuevo activo</button>
-          </div>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Nombre</th>
-                  <th>Tipo</th>
-                  <th>Fecha compra</th>
-                  <th>Valor</th>
-                  <th>Estado</th>
-                </tr>
-              </thead>
-              <tbody id="activosBody"></tbody>
-            </table>
-          </div>
-        </div>
-      </section>
-
-      <!-- SECCIÓN 7: TOOLS (BACKUPS Y MANTENIMIENTO BD) -->
-      <section class="section" id="sec-tools">
-        <div class="grid-2">
-          <div class="panel">
-            <div class="panel-header">
-              <span class="panel-title">Copia de seguridad SQLite (.db)</span>
-            </div>
-            <div class="panel-body">
-              <div class="form-field">
-                <label for="toolBackupDestino">Ruta destino del archivo de backup</label>
-                <input type="text" class="input" id="toolBackupDestino" value="backups/asociacion_backup.db" />
-              </div>
-              <div class="actions-row" style="margin-top:12px;">
-                <button class="btn btn-primary" id="btnCrearBackupDb">Crear copia .db</button>
-                <button class="btn" id="btnDesfragmentarDb">Desfragmentar BD (VACUUM)</button>
-              </div>
-              <div class="tool-log" id="toolBackupLog">Listo para generar copia de seguridad de asociacion.db.</div>
-            </div>
-          </div>
-
-          <div class="panel">
-            <div class="panel-header">
-              <span class="panel-title">Restaurar copia de seguridad (.db)</span>
-            </div>
-            <div class="panel-body">
-              <div class="form-field">
-                <label for="toolRestaurarOrigen">Ruta del archivo .db a restaurar</label>
-                <input type="text" class="input" id="toolRestaurarOrigen" placeholder="Ej. backups/asociacion_backup.db" />
-              </div>
-              <div class="actions-row" style="margin-top:12px;">
-                <button class="btn btn-danger" id="btnRestaurarBackupDb">Restaurar BD desde archivo</button>
-              </div>
-              <p class="project-meta" style="margin-top:10px;">
-                Sustituye <code>asociacion.db</code> por la copia indicada y recarga los datos de la aplicación.
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <div class="panel">
-          <div class="panel-header">
-            <span class="panel-title">Backup ZIP completo (BD + Actas/PDFs + Comunicados)</span>
-          </div>
-          <div class="panel-body">
-            <div class="form-grid">
-              <div class="form-field">
-                <label for="toolZipRuta">Ruta del archivo ZIP de salida</label>
-                <input type="text" class="input" id="toolZipRuta" value="backups/backup_completo_asociacion.zip" />
-              </div>
-              <div class="form-field">
-                <label for="toolZipDirActas">Directorio de referencia de actas en el ZIP</label>
-                <input type="text" class="input" id="toolZipDirActas" value="actas_asamblea" />
-              </div>
-            </div>
-            <div class="actions-row" style="margin-top:12px;">
-              <button class="btn btn-success" id="btnCrearBackupZip">Generar ZIP completo</button>
-            </div>
-            <div class="tool-log" id="toolZipLog">Incluye asociacion.db, backup_manifest.json, PDFs de actas disponibles y comunicados.</div>
-          </div>
-        </div>
-      </section>
-    </main>
-  </div>
-
-  <!-- MODAL CONFIGURACIÓN ASOCIACIÓN -->
-  <div class="modal-backdrop" id="modalConfiguracion">
-    <div class="modal">
-      <div class="modal-header">
-        <span class="modal-title">Configuración de la asociación</span>
-        <button class="btn btn-sm" onclick="closeModal('modalConfiguracion')">✕</button>
-      </div>
-      <form id="formConfiguracion">
-        <div class="modal-body">
-          <div class="form-grid">
-            <div class="form-field">
-              <label for="cfgNombre">Nombre de la Asociación *</label>
-              <input type="text" class="input" id="cfgNombre" required placeholder="Ej. Asociación Vecinal El Parque" />
-            </div>
-            <div class="form-field">
-              <label for="cfgSubtitulo">Subtítulo / descripción corta</label>
-              <input type="text" class="input" id="cfgSubtitulo" placeholder="Ej. Socios, Actas e Instancias" />
-            </div>
-            <div class="form-field">
-              <label for="cfgIconoTipo">Tipo de icono</label>
-              <select class="select" id="cfgIconoTipo">
-                <option value="texto">Siglas o emoji</option>
-                <option value="imagen">Imagen (PNG, JPG, SVG, ICO)</option>
-              </select>
-            </div>
-            <div class="form-field" id="cfgCampoIconoTexto">
-              <label for="cfgIconoTexto">Siglas o emoji del icono</label>
-              <input type="text" class="input" id="cfgIconoTexto" maxlength="6" placeholder="GA o 🏛️" />
-            </div>
-            <div class="form-field full" id="cfgCampoIconoImagen" style="display:none;">
-              <label for="cfgIconoFile">Archivo de imagen para el icono</label>
-              <input type="file" class="input" id="cfgIconoFile" accept="image/*,.ico" />
-              <div class="icon-preview-row">
-                <div class="brand-badge" id="cfgIconoPreviewBox">GA</div>
-                <span class="project-meta" id="cfgIconoInfo">Sin imagen nueva seleccionada</span>
-              </div>
-            </div>
-            <div class="form-field">
-              <label for="cfgDirActas">Directorio por defecto PDF de actas *</label>
-              <input type="text" class="input" id="cfgDirActas" required placeholder="actas_asamblea" />
-            </div>
-            <div class="form-field">
-              <label for="cfgDirInstancias">Directorio por defecto PDF de instancias *</label>
-              <input type="text" class="input" id="cfgDirInstancias" required placeholder="instancias_organismos" />
-            </div>
-          </div>
-        </div>
-        <div class="modal-footer">
-          <button type="button" class="btn" onclick="closeModal('modalConfiguracion')">Cancelar</button>
-          <button type="submit" class="btn btn-primary">Guardar configuración</button>
-        </div>
-      </form>
-    </div>
-  </div>
-
-  <!-- MODAL NUEVA ACTA -->
-  <div class="modal-backdrop" id="modalActa">
-    <div class="modal">
-      <div class="modal-header">
-        <span class="modal-title">Registrar acta</span>
-        <button class="btn btn-sm" onclick="closeModal('modalActa')">✕</button>
-      </div>
-      <form id="formActa">
-        <div class="modal-body">
-          <div class="form-grid">
-            <div class="form-field">
-              <label for="actaTitulo">Título del acta *</label>
-              <input type="text" class="input" id="actaTitulo" required placeholder="Ej. Asamblea General Ordinaria 2026" />
-            </div>
-            <div class="form-field">
-              <label for="actaTipo">Tipo de reunión</label>
-              <select class="select" id="actaTipo">
-                <option value="Asamblea General">Asamblea General</option>
-                <option value="Junta Directiva">Junta Directiva</option>
-                <option value="Comisión de Trabajo">Comisión de Trabajo</option>
-              </select>
-            </div>
-            <div class="form-field">
-              <label for="actaFecha">Fecha *</label>
-              <input type="date" class="input" id="actaFecha" required />
-            </div>
-            <div class="form-field">
-              <label for="actaDirectorio">Directorio donde guardar el PDF</label>
-              <input type="text" class="input" id="actaDirectorio" value="actas_asamblea" />
-            </div>
-            <div class="form-field full">
-              <label for="actaPdfFile">Documento PDF del acta</label>
-              <input type="file" class="input" id="actaPdfFile" accept="application/pdf,.pdf" />
-              <span class="project-meta" id="actaPdfInfo">Sin archivo PDF seleccionado</span>
-            </div>
-            <div class="form-field full">
-              <label for="actaAsistentes">Asistentes</label>
-              <input type="text" class="input" id="actaAsistentes" placeholder="Nombres o cargos asistentes" />
-            </div>
-            <div class="form-field full">
-              <label for="actaAcuerdos">Acuerdos y puntos tratados *</label>
-              <textarea class="textarea" id="actaAcuerdos" rows="4" required placeholder="Resumen de acuerdos aprobados..."></textarea>
-            </div>
-          </div>
-        </div>
-        <div class="modal-footer">
-          <button type="button" class="btn" onclick="closeModal('modalActa')">Cancelar</button>
-          <button type="submit" class="btn btn-primary">Guardar acta</button>
-        </div>
-      </form>
-    </div>
-  </div>
-
-  <!-- MODAL VER ACTA -->
-  <div class="modal-backdrop" id="modalVerActa">
-    <div class="modal">
-      <div class="modal-header">
-        <span class="modal-title" id="verActaTitulo">Detalle del acta</span>
-        <button class="btn btn-sm" onclick="closeModal('modalVerActa')">✕</button>
-      </div>
-      <div class="modal-body" id="verActaBody"></div>
-      <div class="modal-footer">
-        <button type="button" class="btn btn-success" id="btnCrearComunicadoDesdeActa">Redactar comunicado desde acta</button>
-        <button type="button" class="btn" onclick="closeModal('modalVerActa')">Cerrar</button>
+  <header>
+    <div class="brand">
+      <div class="brand-badge" id="brandBadge">GA</div>
+      <div>
+        <h1 id="brandTitle">Gestor Asociación</h1>
+        <p id="brandSubtitle">Socios, Actas e Instancias</p>
       </div>
     </div>
-  </div>
+    <nav>
+      <button type="button" class="active" data-tab="tab-cuotas">Cuotas y Recibos</button>
+      <button type="button" data-tab="tab-instancias">Instancias y Expedientes</button>
+      <button type="button" data-tab="tab-informes">Informes CSV</button>
+    </nav>
+  </header>
 
-  <!-- MODAL COMUNICADO -->
-  <div class="modal-backdrop" id="modalComunicado">
-    <div class="modal">
-      <div class="modal-header">
-        <span class="modal-title">Nuevo comunicado a socios</span>
-        <button class="btn btn-sm" onclick="closeModal('modalComunicado')">✕</button>
-      </div>
-      <form id="formComunicado">
-        <div class="modal-body">
-          <div class="form-grid">
-            <div class="form-field">
-              <label for="comAsunto">Asunto *</label>
-              <input type="text" class="input" id="comAsunto" required placeholder="Ej. Convocatoria / Acuerdos de asamblea" />
-            </div>
-            <div class="form-field">
-              <label for="comFecha">Fecha *</label>
-              <input type="date" class="input" id="comFecha" required />
-            </div>
-            <div class="form-field">
-              <label for="comCanal">Canal de envío</label>
-              <select class="select" id="comCanal">
-                <option value="Correo electrónico">Correo electrónico</option>
-                <option value="Tablón / Web socios">Tablón / Web socios</option>
-                <option value="Circular / Mensajería">Circular / Mensajería</option>
-              </select>
-            </div>
-            <div class="form-field">
-              <label for="comActaId">Vincular a acta (opcional)</label>
-              <select class="select" id="comActaId"></select>
-            </div>
-            <div class="form-field full">
-              <label for="comMensaje">Mensaje del comunicado *</label>
-              <textarea class="textarea" id="comMensaje" rows="5" required placeholder="Contenido del comunicado para los socios..."></textarea>
-            </div>
-          </div>
-        </div>
-        <div class="modal-footer">
-          <button type="button" class="btn" onclick="closeModal('modalComunicado')">Cancelar</button>
-          <button type="submit" class="btn btn-primary">Guardar comunicado</button>
-        </div>
-      </form>
-    </div>
-  </div>
+  <main>
+    <div id="globalStatus" class="status-msg"></div>
 
-  <!-- MODAL NUEVA INSTANCIA A ORGANISMO -->
-  <div class="modal-backdrop" id="modalInstancia">
-    <div class="modal">
-      <div class="modal-header">
-        <span class="modal-title">Registrar instancia a organismo</span>
-        <button class="btn btn-sm" onclick="closeModal('modalInstancia')">✕</button>
+    <!-- PESTAÑA 1: CUOTAS Y RECIBOS -->
+    <section id="tab-cuotas" class="tab-panel active">
+      <div class="card">
+        <h2>Cuotas pendientes y emisión de recibos</h2>
+        <div class="row">
+          <label>
+            Fecha de pago / emisión
+            <input id="fechaPagoCuota" type="date" />
+          </label>
+          <button type="button" id="btnRecargarCuotas">Actualizar cuotas</button>
+        </div>
+        <table id="tablaCuotas">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Socio</th>
+              <th>Periodo</th>
+              <th>Importe</th>
+              <th>Forma pago</th>
+              <th>Estado</th>
+              <th>Recibo</th>
+              <th>Acciones</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
       </div>
-      <form id="formInstancia">
-        <div class="modal-body">
-          <div class="form-grid">
-            <div class="form-field">
-              <label for="instOrganismo">Organismo destinatario *</label>
-              <select class="select" id="instOrganismo" required>
-                <option value="Ayuntamiento">Ayuntamiento</option>
-                <option value="Consejo de Transparencia">Consejo de Transparencia</option>
-                <option value="Registro de Asociaciones">Registro de Asociaciones</option>
-                <option value="Junta / Comunidad Autónoma">Junta / Comunidad Autónoma</option>
-                <option value="Otro organismo">Otro organismo</option>
-              </select>
-            </div>
-            <div class="form-field">
-              <label for="instFechaEnvio">Fecha de envío *</label>
-              <input type="date" class="input" id="instFechaEnvio" required />
-            </div>
-            <div class="form-field full">
-              <label for="instAsunto">Asunto de la instancia *</label>
-              <input type="text" class="input" id="instAsunto" required placeholder="Ej. Solicitud de información pública / Subvención municipal" />
-            </div>
-            <div class="form-field full">
-              <div class="checkbox-row">
-                <input type="checkbox" id="instEsTransparencia" />
-                <label for="instEsTransparencia" style="color:var(--text); cursor:pointer;">
-                  Es solicitud de transparencia (controlar plazo de respuesta y avisar antes de vencer)
-                </label>
-              </div>
-            </div>
-            <div class="form-field" id="campoPlazoDias">
-              <label for="instPlazoDias">Plazo legal de respuesta (días naturales)</label>
-              <input type="number" class="input" id="instPlazoDias" min="1" max="365" value="30" />
-            </div>
-            <div class="form-field" id="campoDiasAviso">
-              <label for="instDiasAviso">Avisar con antelación de (días antes del límite)</label>
-              <input type="number" class="input" id="instDiasAviso" min="0" max="120" value="5" />
-            </div>
-            <div class="form-field">
-              <label for="instDirectorio">Directorio donde guardar el PDF</label>
-              <input type="text" class="input" id="instDirectorio" value="instancias_organismos" />
-            </div>
-            <div class="form-field">
-              <label for="instPdfFile">Archivo PDF de la instancia</label>
-              <input type="file" class="input" id="instPdfFile" accept="application/pdf,.pdf" />
-              <span class="project-meta" id="instPdfInfo">Sin archivo PDF seleccionado</span>
-            </div>
-            <div class="form-field full">
-              <label for="instDescripcion">Descripción / registro de entrada</label>
-              <textarea class="textarea" id="instDescripcion" rows="3" placeholder="Número de registro, observaciones o resumen de lo solicitado..."></textarea>
-            </div>
-          </div>
-        </div>
-        <div class="modal-footer">
-          <button type="button" class="btn" onclick="closeModal('modalInstancia')">Cancelar</button>
-          <button type="submit" class="btn btn-primary">Guardar instancia</button>
-        </div>
-      </form>
-    </div>
-  </div>
+    </section>
 
-  <!-- MODAL VER INSTANCIA -->
-  <div class="modal-backdrop" id="modalVerInstancia">
-    <div class="modal">
-      <div class="modal-header">
-        <span class="modal-title" id="verInstTitulo">Detalle de instancia</span>
-        <button class="btn btn-sm" onclick="closeModal('modalVerInstancia')">✕</button>
-      </div>
-      <div class="modal-body" id="verInstBody"></div>
-      <div class="modal-footer">
-        <button type="button" class="btn" onclick="closeModal('modalVerInstancia')">Cerrar</button>
-      </div>
-    </div>
-  </div>
+    <!-- PESTAÑA 2: INSTANCIAS Y EXPEDIENTES -->
+    <section id="tab-instancias" class="tab-panel">
+      <div class="card">
+        <h2>Filtros de instancias</h2>
+        <div class="row">
+          <input id="filtroOrganismo" type="text" placeholder="Organismo..." />
+          <input id="filtroEjercicio" type="number" placeholder="Ejercicio (ej. 2026)" style="width: 10rem;" />
+          <select id="filtroEstado">
+            <option value="">Todos los estados</option>
+            <option value="Borrador">Borrador</option>
+            <option value="Presentada">Presentada</option>
+            <option value="En trámite">En trámite</option>
+            <option value="Subsanación">Subsanación</option>
+            <option value="Resuelta favorable">Resuelta favorable</option>
+            <option value="Desestimada">Desestimada</option>
+            <option value="Silencio / Vencida">Silencio / Vencida</option>
+          </select>
+          <select id="filtroEtiqueta">
+            <option value="">Todas las etiquetas</option>
+          </select>
+          <button type="button" id="btnRecargarInstancias">Actualizar</button>
+        </div>
 
-  <!-- MODAL SOCIO -->
-  <div class="modal-backdrop" id="modalSocio">
-    <div class="modal">
-      <div class="modal-header">
-        <span class="modal-title">Nuevo socio</span>
-        <button class="btn btn-sm" onclick="closeModal('modalSocio')">✕</button>
+        <table id="tablaInstancias">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Fecha</th>
+              <th>Ejercicio</th>
+              <th>Organismo</th>
+              <th>Asunto</th>
+              <th>Estado</th>
+              <th>Etiquetas</th>
+              <th>Expediente</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
       </div>
-      <form id="formSocio">
-        <div class="modal-body">
-          <div class="form-grid">
-            <div class="form-field">
-              <label for="socioNombre">Nombre *</label>
-              <input type="text" class="input" id="socioNombre" required />
-            </div>
-            <div class="form-field">
-              <label for="socioApellidos">Apellidos *</label>
-              <input type="text" class="input" id="socioApellidos" required />
-            </div>
-            <div class="form-field">
-              <label for="socioDni">DNI / NIE</label>
-              <input type="text" class="input" id="socioDni" />
-            </div>
-            <div class="form-field">
-              <label for="socioCuota">Cuota (€) *</label>
-              <input type="number" step="0.01" class="input" id="socioCuota" value="10.00" required />
-            </div>
-            <div class="form-field">
-              <label for="socioPeriodicidad">Periodicidad</label>
-              <select class="select" id="socioPeriodicidad">
-                <option value="1">Mensual</option>
-                <option value="2">Anual</option>
-              </select>
-            </div>
-            <div class="form-field">
-              <label for="socioFechaAlta">Fecha alta *</label>
-              <input type="date" class="input" id="socioFechaAlta" required />
-            </div>
-          </div>
-        </div>
-        <div class="modal-footer">
-          <button type="button" class="btn" onclick="closeModal('modalSocio')">Cancelar</button>
-          <button type="submit" class="btn btn-primary">Guardar socio</button>
-        </div>
-      </form>
-    </div>
-  </div>
 
-  <!-- MODAL PARTIDA -->
-  <div class="modal-backdrop" id="modalPartida">
-    <div class="modal">
-      <div class="modal-header">
-        <span class="modal-title">Nueva partida contable</span>
-        <button class="btn btn-sm" onclick="closeModal('modalPartida')">✕</button>
+      <div id="detalleInstanciaV020" class="card" style="display: none;">
+        <h3 id="tituloInstanciaActiva">Expediente</h3>
+        <div class="row">
+          <label>
+            Estado
+            <select id="instEstadoEdit">
+              <option value="Borrador">Borrador</option>
+              <option value="Presentada">Presentada</option>
+              <option value="En trámite">En trámite</option>
+              <option value="Subsanación">Subsanación</option>
+              <option value="Resuelta favorable">Resuelta favorable</option>
+              <option value="Desestimada">Desestimada</option>
+              <option value="Silencio / Vencida">Silencio / Vencida</option>
+            </select>
+          </label>
+          <label>
+            Ref. expediente
+            <input id="instExpedienteEdit" type="text" placeholder="EXP-2026/123" />
+          </label>
+          <label style="flex: 1; min-width: 15rem;">
+            Etiquetas (separadas por coma)
+            <input id="instEtiquetasEdit" type="text" placeholder="transparencia, subvención" />
+          </label>
+          <button type="button" class="primary" id="btnGuardarMetaInstancia">Guardar estado y etiquetas</button>
+        </div>
+
+        <h4>Historial de respuestas, alegaciones y subsanaciones</h4>
+        <ul id="listaEventosInstancia"></ul>
+
+        <form id="formEventoInstancia" class="row">
+          <label>
+            Fecha
+            <input id="eventoFecha" type="date" required />
+          </label>
+          <label>
+            Tipo
+            <select id="eventoTipo">
+              <option value="respuesta">Respuesta</option>
+              <option value="subsanacion">Subsanación</option>
+              <option value="alegacion">Alegación</option>
+              <option value="prorroga">Prórroga</option>
+              <option value="resolucion">Resolución</option>
+              <option value="nota">Nota interna</option>
+            </select>
+          </label>
+          <label style="flex: 1; min-width: 14rem;">
+            Resumen del trámite
+            <input id="eventoResumen" type="text" placeholder="Resumen..." required />
+          </label>
+          <label>
+            Adjunto PDF
+            <input id="eventoPdf" type="file" accept="application/pdf" />
+          </label>
+          <button type="submit" class="primary">Añadir evento</button>
+        </form>
       </div>
-      <form id="formPartida">
-        <div class="modal-body">
-          <div class="form-grid">
-            <div class="form-field">
-              <label for="partidaTipo">Tipo *</label>
-              <select class="select" id="partidaTipo">
-                <option value="Ingreso">Ingreso</option>
-                <option value="Gasto">Gasto</option>
-              </select>
-            </div>
-            <div class="form-field">
-              <label for="partidaImporte">Importe (€) *</label>
-              <input type="number" step="0.01" class="input" id="partidaImporte" required />
-            </div>
-            <div class="form-field">
-              <label for="partidaFecha">Fecha *</label>
-              <input type="date" class="input" id="partidaFecha" required />
-            </div>
-            <div class="form-field">
-              <label for="partidaProyectoId">Proyecto asociado (opcional)</label>
-              <select class="select" id="partidaProyectoId"></select>
-            </div>
-            <div class="form-field">
-              <label for="partidaReferencia">Referencia</label>
-              <input type="text" class="input" id="partidaReferencia" />
-            </div>
-            <div class="form-field full">
-              <label for="partidaDesc">Descripción *</label>
-              <input type="text" class="input" id="partidaDesc" required />
-            </div>
-          </div>
-        </div>
-        <div class="modal-footer">
-          <button type="button" class="btn" onclick="closeModal('modalPartida')">Cancelar</button>
-          <button type="submit" class="btn btn-primary">Guardar partida</button>
-        </div>
-      </form>
-    </div>
-  </div>
+    </section>
 
-  <!-- MODAL PROYECTO -->
-  <div class="modal-backdrop" id="modalProyecto">
-    <div class="modal">
-      <div class="modal-header">
-        <span class="modal-title">Nuevo proyecto</span>
-        <button class="btn btn-sm" onclick="closeModal('modalProyecto')">✕</button>
+    <!-- PESTAÑA 3: INFORMES CSV -->
+    <section id="tab-informes" class="tab-panel">
+      <div class="card">
+        <h2>Exportación de informes CSV (UTF-8 BOM para Excel)</h2>
+        <div class="row">
+          <label>
+            Tipo de informe
+            <select id="csvTipo">
+              <option value="morosos_cuotas">Cuotas pendientes / morosos</option>
+              <option value="balance_anual">Balance anual</option>
+              <option value="proyectos">Ejecución de proyectos</option>
+              <option value="instancias">Instancias y expedientes</option>
+            </select>
+          </label>
+          <label>
+            Ejercicio (opcional)
+            <input id="csvEjercicio" type="number" placeholder="2026" style="width: 8rem;" />
+          </label>
+          <label>
+            ID proyecto (opcional)
+            <input id="csvProyectoId" type="number" placeholder="1" style="width: 8rem;" />
+          </label>
+          <label style="flex: 1; min-width: 16rem;">
+            Ruta destino CSV
+            <input id="csvRuta" type="text" placeholder="C:\Users\david\Desktop\informe_2026.csv" />
+          </label>
+          <button type="button" class="primary" id="btnExportarCsv">Exportar CSV</button>
+        </div>
+        <p id="csvEstado" class="muted"></p>
       </div>
-      <form id="formProyecto">
-        <div class="modal-body">
-          <div class="form-grid">
-            <div class="form-field">
-              <label for="proyNombre">Nombre *</label>
-              <input type="text" class="input" id="proyNombre" required />
-            </div>
-            <div class="form-field">
-              <label for="proyPresupuesto">Presupuesto (€) *</label>
-              <input type="number" step="0.01" class="input" id="proyPresupuesto" value="0" required />
-            </div>
-            <div class="form-field">
-              <label for="proyFechaInicio">Fecha inicio *</label>
-              <input type="date" class="input" id="proyFechaInicio" required />
-            </div>
-            <div class="form-field full">
-              <label for="proyDesc">Descripción</label>
-              <textarea class="textarea" id="proyDesc" rows="3"></textarea>
-            </div>
-          </div>
-        </div>
-        <div class="modal-footer">
-          <button type="button" class="btn" onclick="closeModal('modalProyecto')">Cancelar</button>
-          <button type="submit" class="btn btn-primary">Guardar proyecto</button>
-        </div>
-      </form>
-    </div>
-  </div>
 
-  <!-- MODAL ACTIVO -->
-  <div class="modal-backdrop" id="modalActivo">
-    <div class="modal">
-      <div class="modal-header">
-        <span class="modal-title">Nuevo activo</span>
-        <button class="btn btn-sm" onclick="closeModal('modalActivo')">✕</button>
+      <div class="card">
+        <h3>Informes emitidos recientemente</h3>
+        <table id="tablaInformesEmitidos">
+          <thead>
+            <tr>
+              <th>Fecha</th>
+              <th>Tipo</th>
+              <th>Ejercicio</th>
+              <th>Formato</th>
+              <th>Archivo</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
       </div>
-      <form id="formActivo">
-        <div class="modal-body">
-          <div class="form-grid">
-            <div class="form-field">
-              <label for="activoNombre">Nombre *</label>
-              <input type="text" class="input" id="activoNombre" required />
-            </div>
-            <div class="form-field">
-              <label for="activoTipo">Tipo *</label>
-              <select class="select" id="activoTipo">
-                <option value="Material">Material</option>
-                <option value="Equipo">Equipo</option>
-                <option value="Inmueble">Inmueble</option>
-                <option value="Vehiculo">Vehículo</option>
-                <option value="Otro">Otro</option>
-              </select>
-            </div>
-            <div class="form-field">
-              <label for="activoValor">Valor compra (€) *</label>
-              <input type="number" step="0.01" class="input" id="activoValor" value="0" required />
-            </div>
-            <div class="form-field">
-              <label for="activoFecha">Fecha compra *</label>
-              <input type="date" class="input" id="activoFecha" required />
-            </div>
-          </div>
-        </div>
-        <div class="modal-footer">
-          <button type="button" class="btn" onclick="closeModal('modalActivo')">Cancelar</button>
-          <button type="submit" class="btn btn-primary">Guardar activo</button>
-        </div>
-      </form>
-    </div>
-  </div>
-
-  <div class="toast" id="toast"></div>
+    </section>
+  </main>
 
   <script>
-    const LOCAL_ACTAS_KEY = "ga_actas_v1";
-    const LOCAL_COMUNICADOS_KEY = "ga_comunicados_v1";
-    const LOCAL_INSTANCIAS_KEY = "ga_instancias_v1";
-    const LOCAL_CONFIG_KEY = "ga_config_v1";
-
-    const CONFIG_DEFECTO = {
-      nombre_asociacion: "Gestor Asociación",
-      subtitulo_asociacion: "Socios, Actas e Instancias",
-      icono_tipo: "texto",
-      icono_valor: "GA",
-      icono_data_url: null,
-      directorio_actas_pdf: "actas_asamblea",
-      directorio_instancias_pdf: "instancias_organismos"
+    const tauriInvoke = (cmd, payload = {}) => {
+      const invokeFn = window.__TAURI__?.core?.invoke || window.__TAURI__?.invoke;
+      if (!invokeFn) {
+        return Promise.reject(new Error("API de Tauri no disponible."));
+      }
+      return invokeFn(cmd, payload);
     };
 
-    const state = {
-      tauriOnline: false,
-      config: { ...CONFIG_DEFECTO },
-      socios: [],
-      cuotas: [],
-      balance: { activo_total: 0, pasivo_total: 0, patrimonio_neto: 0 },
-      partidas: [],
-      proyectos: [],
-      ejecucionProyectos: [],
-      resumenAnual: [],
-      activos: [],
-      actas: [],
-      comunicados: [],
-      instancias: [],
-      actaPdfBorrador: null,
-      instanciaPdfBorrador: null,
-      iconoBorrador: null
+    const escapeHtml = (v) =>
+      String(v ?? "")
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;");
+
+    const setGlobalStatus = (msg) => {
+      const el = document.getElementById("globalStatus");
+      if (el) el.textContent = msg || "";
     };
 
-    function hoyIso() {
-      return new Date().toISOString().slice(0, 10);
-    }
-
-    function sumarDiasFecha(isoDate, dias) {
-      const base = new Date(`${isoDate}T00:00:00`);
-      if (Number.isNaN(base.getTime())) return isoDate;
-      base.setDate(base.getDate() + Number(dias || 0));
-      return base.toISOString().slice(0, 10);
-    }
-
-    function diasHastaFecha(isoDate) {
-      const hoy = new Date(`${hoyIso()}T00:00:00`);
-      const objetivo = new Date(`${isoDate}T00:00:00`);
-      if (Number.isNaN(objetivo.getTime())) return 9999;
-      return Math.ceil((objetivo - hoy) / (1000 * 60 * 60 * 24));
-    }
-
-    function formatEur(n) {
-      return new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR" }).format(Number(n || 0));
-    }
-
-    function showToast(msg) {
-      const el = document.getElementById("toast");
-      el.textContent = msg;
-      el.classList.add("show");
-      clearTimeout(window.__toastTimer);
-      window.__toastTimer = setTimeout(() => el.classList.remove("show"), 3200);
-    }
-
-    function openModal(id) {
-      document.getElementById(id)?.classList.add("open");
-    }
-
-    function closeModal(id) {
-      document.getElementById(id)?.classList.remove("open");
-    }
-
-    function cargarLocalJson(key, fallback) {
-      try {
-        const raw = localStorage.getItem(key);
-        if (!raw) return fallback;
-        const parsed = JSON.parse(raw);
-        return Array.isArray(parsed) ? parsed : fallback;
-      } catch {
-        return fallback;
-      }
-    }
-
-    function guardarLocalJson(key, value) {
-      try {
-        localStorage.setItem(key, JSON.stringify(value));
-      } catch {}
-    }
-
-    function cargarLocalConfig() {
-      try {
-        const raw = localStorage.getItem(LOCAL_CONFIG_KEY);
-        if (!raw) return { ...CONFIG_DEFECTO };
-        return { ...CONFIG_DEFECTO, ...JSON.parse(raw) };
-      } catch {
-        return { ...CONFIG_DEFECTO };
-      }
-    }
-
-    function guardarLocalConfig(cfg) {
-      try {
-        localStorage.setItem(LOCAL_CONFIG_KEY, JSON.stringify(cfg));
-      } catch {}
-    }
-
-    async function tauriInvoke(cmd, args = {}) {
-      if (window.__TAURI__?.core?.invoke) {
-        return await window.__TAURI__.core.invoke(cmd, args);
-      }
-      if (window.__TAURI__?.tauri?.invoke) {
-        return await window.__TAURI__.tauri.invoke(cmd, args);
-      }
-      throw new Error("Tauri no disponible");
-    }
-
-    function calcularEjecucionLocal() {
-      return (state.proyectos || []).map((pr) => {
-        let ingresos = 0;
-        let gastos = 0;
-        for (const p of state.partidas || []) {
-          if (Number(p.proyecto_id) === Number(pr.id)) {
-            if (p.tipo === "Ingreso") ingresos += Number(p.importe || 0);
-            else if (p.tipo === "Gasto") gastos += Number(p.importe || 0);
-          }
-        }
-        const presupuesto = Number(pr.presupuesto || 0);
-        return {
-          proyecto_id: pr.id,
-          proyecto_nombre: pr.nombre,
-          presupuesto,
-          ingresos_asociados: ingresos,
-          gastos_asociados: gastos,
-          saldo_proyecto: ingresos - gastos,
-          porcentaje_presupuesto_ejecutado: presupuesto > 0 ? (gastos / presupuesto) * 100 : 0
-        };
+    const leerArchivoBase64 = (file) =>
+      new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ""));
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(file);
       });
-    }
 
-    function calcularResumenAnualLocal() {
-      const mapa = {};
-      const ensure = (anio) => {
-        if (!mapa[anio]) {
-          mapa[anio] = {
-            anio,
-            ingresos_partidas: 0,
-            gastos_partidas: 0,
-            cuotas_cobradas: 0,
-            resultado_neto: 0
-          };
-        }
-        return mapa[anio];
-      };
+    // Navegación por pestañas
+    document.querySelectorAll("nav button[data-tab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("nav button[data-tab]").forEach((b) => b.classList.remove("active"));
+        document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
+        btn.classList.add("active");
+        document.getElementById(btn.dataset.tab)?.classList.add("active");
+      });
+    });
 
-      for (const p of state.partidas || []) {
-        const anio = (p.fecha || hoyIso()).split("-")[0] || "2026";
-        const row = ensure(anio);
-        if (p.tipo === "Ingreso") row.ingresos_partidas += Number(p.importe || 0);
-        else if (p.tipo === "Gasto") row.gastos_partidas += Number(p.importe || 0);
-      }
-
-      for (const c of state.cuotas || []) {
-        if (c.estado === "Pagada") {
-          const anio = (c.fecha_pago || "").split("-")[0] || String(c.año || "2026");
-          const row = ensure(anio);
-          row.cuotas_cobradas += Number(c.importe || 0);
-        }
-      }
-
-      return Object.values(mapa)
-        .map((r) => ({
-          ...r,
-          resultado_neto: (r.ingresos_partidas + r.cuotas_cobradas) - r.gastos_partidas
-        }))
-        .sort((a, b) => b.anio.localeCompare(a.anio));
-    }
-
-    function renderIconoEnElemento(boxEl, cfgOverride = null) {
-      const cfg = cfgOverride || state.config;
-      if (!boxEl) return;
-      if (cfg.icono_tipo === "imagen" && cfg.icono_data_url) {
-        boxEl.innerHTML = `<img src="${cfg.icono_data_url}" alt="Icono asociación" />`;
-      } else {
-        boxEl.textContent = (cfg.icono_valor || "GA").trim() || "GA";
-      }
-    }
-
-    function aplicarConfiguracionVisual() {
-      const cfg = state.config || CONFIG_DEFECTO;
-      const nombre = (cfg.nombre_asociacion || "Gestor Asociación").trim() || "Gestor Asociación";
-      const subtitulo = (cfg.subtitulo_asociacion || "").trim();
-
-      document.getElementById("sidebarNombre").textContent = nombre;
-      document.getElementById("sidebarSubtitulo").textContent = subtitulo;
-      document.title = `${nombre}${subtitulo ? " · " + subtitulo : ""}`;
-      renderIconoEnElemento(document.getElementById("sidebarIconBox"), cfg);
-
-      const favicon = document.getElementById("appFavicon");
-      if (favicon) {
-        if (cfg.icono_tipo === "imagen" && cfg.icono_data_url) {
-          favicon.href = cfg.icono_data_url;
-        } else {
-          const txt = encodeURIComponent(((cfg.icono_valor || "GA").trim() || "GA").slice(0, 4));
-          favicon.href = `data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%231d4ed8'/><text x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-family='sans-serif' font-size='26' font-weight='bold' fill='white'>${txt}</text></svg>`;
-        }
-      }
-
-      const actaDirInput = document.getElementById("actaDirectorio");
-      if (actaDirInput && !actaDirInput.value.trim()) {
-        actaDirInput.value = cfg.directorio_actas_pdf || "actas_asamblea";
-      }
-      const instDirInput = document.getElementById("instDirectorio");
-      if (instDirInput && !instDirInput.value.trim()) {
-        instDirInput.value = cfg.directorio_instancias_pdf || "instancias_organismos";
-      }
-      const zipDirInput = document.getElementById("toolZipDirActas");
-      if (zipDirInput && !zipDirInput.value.trim()) {
-        zipDirInput.value = cfg.directorio_actas_pdf || "actas_asamblea";
-      }
-    }
-
-    function abrirModalConfiguracion() {
-      const cfg = state.config || CONFIG_DEFECTO;
-      state.iconoBorrador = null;
-      document.getElementById("cfgNombre").value = cfg.nombre_asociacion || "";
-      document.getElementById("cfgSubtitulo").value = cfg.subtitulo_asociacion || "";
-      document.getElementById("cfgIconoTipo").value = cfg.icono_tipo === "imagen" ? "imagen" : "texto";
-      document.getElementById("cfgIconoTexto").value = cfg.icono_tipo === "imagen" ? "GA" : (cfg.icono_valor || "GA");
-      document.getElementById("cfgDirActas").value = cfg.directorio_actas_pdf || "actas_asamblea";
-      document.getElementById("cfgDirInstancias").value = cfg.directorio_instancias_pdf || "instancias_organismos";
-      document.getElementById("cfgIconoFile").value = "";
-      document.getElementById("cfgIconoInfo").textContent = cfg.icono_data_url
-        ? "Imagen actual configurada"
-        : "Sin imagen nueva seleccionada";
-
-      renderIconoEnElemento(document.getElementById("cfgIconoPreviewBox"), cfg);
-      actualizarVisibilidadCampoIcono();
-      openModal("modalConfiguracion");
-    }
-
-    function abrirModalPartida() {
-      const sel = document.getElementById("partidaProyectoId");
-      if (sel) {
-        sel.innerHTML = `<option value="">Sin proyecto asociado</option>` +
-          (state.proyectos || []).map((pr) => `<option value="${pr.id}">${pr.nombre}</option>`).join("");
-      }
-      openModal("modalPartida");
-    }
-
-    function actualizarVisibilidadCampoIcono() {
-      const tipo = document.getElementById("cfgIconoTipo").value;
-      document.getElementById("cfgCampoIconoTexto").style.display = tipo === "texto" ? "" : "none";
-      document.getElementById("cfgCampoIconoImagen").style.display = tipo === "imagen" ? "" : "none";
-    }
-
-    function seedDatosIniciales() {
-      state.config = cargarLocalConfig();
-
-      state.actas = cargarLocalJson(LOCAL_ACTAS_KEY, [
-        {
-          id: 1,
-          titulo: "Asamblea General Ordinaria · Cuentas y Plan Anual",
-          tipo: "Asamblea General",
-          fecha: "2026-11-20",
-          asistentes: "Junta Directiva y socios asistentes",
-          acuerdos: "Aprobación del balance anual, continuidad de cuotas y calendario de actividades.",
-          directorio_ref: state.config.directorio_actas_pdf || "actas_asamblea",
-          pdf_nombre: null,
-          pdf_ruta: null,
-          pdf_data_url: null
-        }
-      ]);
-
-      state.comunicados = cargarLocalJson(LOCAL_COMUNICADOS_KEY, [
-        {
-          id: 1,
-          asunto: "Resumen de acuerdos de la Asamblea General",
-          fecha: "2026-11-22",
-          canal: "Correo electrónico",
-          acta_id: 1,
-          acta_titulo: "Asamblea General Ordinaria · Cuentas y Plan Anual",
-          mensaje: "Estimados socios, les compartimos los acuerdos aprobados en la última asamblea."
-        }
-      ]);
-
-      state.instancias = cargarLocalJson(LOCAL_INSTANCIAS_KEY, [
-        {
-          id: 1,
-          organismo: "Consejo de Transparencia",
-          fecha_envio: "2026-11-24",
-          asunto: "Solicitud de acceso a información pública sobre convenios municipales",
-          descripcion: "Presentada con registro de entrada; sujeta a plazo legal de respuesta.",
-          es_transparencia: true,
-          plazo_dias: 30,
-          dias_aviso: 7,
-          fecha_limite_transparencia: sumarDiasFecha("2026-11-24", 30),
-          directorio_ref: state.config.directorio_instancias_pdf || "instancias_organismos",
-          pdf_nombre: null,
-          pdf_ruta: null,
-          pdf_data_url: null
-        }
-      ]);
-    }
-
-    async function cargarTodo() {
-      seedDatosIniciales();
-      aplicarConfiguracionVisual();
+    // Cabecera desde configuración
+    async function cargarConfiguracion() {
       try {
-        const [
-          socios,
-          cuotas,
-          balance,
-          partidas,
-          proyectos,
-          ejecucionDb,
-          resumenDb,
-          activos,
-          instanciasDb,
-          actasDb,
-          comunicadosDb,
-          configDb
-        ] = await Promise.all([
-          tauriInvoke("list_socios"),
-          tauriInvoke("list_cuotas_pendientes"),
-          tauriInvoke("get_balance"),
-          tauriInvoke("list_partidas"),
-          tauriInvoke("list_proyectos"),
-          tauriInvoke("get_ejecucion_proyectos").catch(() => null),
-          tauriInvoke("get_resumen_anual").catch(() => null),
-          tauriInvoke("list_activos"),
-          tauriInvoke("list_instancias").catch(() => null),
-          tauriInvoke("list_actas").catch(() => null),
-          tauriInvoke("list_comunicados").catch(() => null),
-          tauriInvoke("get_configuracion").catch(() => null)
-        ]);
-        state.tauriOnline = true;
-        if (configDb) {
-          state.config = { ...CONFIG_DEFECTO, ...configDb };
-          guardarLocalConfig(state.config);
+        const cfg = await tauriInvoke("get_configuracion");
+        document.getElementById("brandTitle").textContent = cfg.nombre_asociacion || "Gestor Asociación";
+        document.getElementById("brandSubtitle").textContent = cfg.subtitulo_asociacion || "";
+        if (cfg.icono_tipo !== "imagen" && cfg.icono_valor) {
+          document.getElementById("brandBadge").textContent = cfg.icono_valor.slice(0, 3).toUpperCase();
         }
-        state.socios = socios || [];
-        state.cuotas = cuotas || [];
-        state.balance = balance || state.balance;
-        state.partidas = partidas || [];
-        state.proyectos = proyectos || [];
-        state.ejecucionProyectos = Array.isArray(ejecucionDb) ? ejecucionDb : calcularEjecucionLocal();
-        state.resumenAnual = Array.isArray(resumenDb) ? resumenDb : calcularResumenAnualLocal();
-        state.activos = activos || [];
-        state.instancias = Array.isArray(instanciasDb) ? instanciasDb : state.instancias;
-        state.actas = Array.isArray(actasDb) ? actasDb : state.actas;
-        state.comunicados = Array.isArray(comunicadosDb) ? comunicadosDb : state.comunicados;
-        document.getElementById("backendDot").classList.remove("demo");
-        document.getElementById("backendLabel").textContent = "SQLite conectado";
-      } catch {
-        state.tauriOnline = false;
-        state.ejecucionProyectos = calcularEjecucionLocal();
-        state.resumenAnual = calcularResumenAnualLocal();
-        document.getElementById("backendDot").classList.add("demo");
-        document.getElementById("backendLabel").textContent = "Modo local / navegador";
-      }
-      aplicarConfiguracionVisual();
-      renderAll();
+      } catch (_) {}
     }
 
-    function evaluarPlazoTransparencia(inst) {
-      if (!inst.es_transparencia) {
-        return { activa: false, alerta: false, texto: "No aplica", badge: "badge-neutral", diasRestantes: null };
-      }
-      const limite = inst.fecha_limite_transparencia || sumarDiasFecha(inst.fecha_envio, inst.plazo_dias || 30);
-      const restantes = diasHastaFecha(limite);
-      const avisoDias = Number(inst.dias_aviso ?? 5);
-
-      if (restantes < 0) {
-        return {
-          activa: true,
-          alerta: true,
-          vencido: true,
-          limite,
-          diasRestantes: restantes,
-          texto: `Vencido hace ${Math.abs(restantes)} d (${limite})`,
-          badge: "badge-danger"
-        };
-      }
-      if (restantes <= avisoDias) {
-        return {
-          activa: true,
-          alerta: true,
-          vencido: false,
-          limite,
-          diasRestantes: restantes,
-          texto: restantes === 0 ? `Vence hoy (${limite})` : `Aviso: vence en ${restantes} d (${limite})`,
-          badge: "badge-warning"
-        };
-      }
-      return {
-        activa: true,
-        alerta: false,
-        vencido: false,
-        limite,
-        diasRestantes: restantes,
-        texto: `En plazo (${restantes} d · límite ${limite})`,
-        badge: "badge-success"
-      };
-    }
-
-    function renderAlertasPlazo() {
-      const container = document.getElementById("alertasPlazoContainer");
-      const alertas = state.instancias
-        .map((inst) => ({ inst, eval: evaluarPlazoTransparencia(inst) }))
-        .filter((x) => x.eval.alerta);
-
-      if (!alertas.length) {
-        container.innerHTML = "";
-        return;
-      }
-
-      const hayVencidos = alertas.some((x) => x.eval.vencido);
-      container.innerHTML = `
-        <div class="alert-banner ${hayVencidos ? "danger" : ""}">
-          <div>
-            <strong>Aviso de plazos de transparencia (${alertas.length}):</strong>
-            ${alertas.map((x) => `${x.inst.organismo} — "${x.inst.asunto}" (${x.eval.texto})`).join(" · ")}
-          </div>
-          <button class="btn btn-sm" onclick="irSeccion('instancias')">Revisar instancias</button>
-        </div>
-      `;
-    }
-
-    function renderDashboard() {
-      const activosCount = state.socios.filter((s) => s.estado === "Activo").length;
-      const importePend = state.cuotas.reduce((acc, c) => acc + Number(c.importe || 0), 0);
-      const alertasCount = state.instancias.filter((i) => evaluarPlazoTransparencia(i).alerta).length;
-
-      document.getElementById("kpiSociosActivos").textContent = activosCount;
-      document.getElementById("kpiSociosTotal").textContent = `${state.socios.length} registrados en total`;
-      document.getElementById("kpiCuotasPendientes").textContent = state.cuotas.length;
-      document.getElementById("kpiImportePendiente").textContent = `${formatEur(importePend)} por cobrar`;
-      document.getElementById("kpiActas").textContent = state.actas.length;
-      document.getElementById("kpiComunicados").textContent = `${state.comunicados.length} comunicados emitidos`;
-      document.getElementById("kpiInstancias").textContent = state.instancias.length;
-      document.getElementById("kpiTransparenciaAvisos").textContent = `${alertasCount} avisos de transparencia`;
-
-      document.getElementById("pillSocios").textContent = state.socios.length;
-      document.getElementById("pillActas").textContent = state.actas.length;
-      document.getElementById("pillInstancias").textContent = state.instancias.length;
-
-      document.getElementById("kpiSaldoCuenta").textContent = formatEur(state.balance.activo_total);
-      document.getElementById("kpiPatrimonio").textContent = formatEur(state.balance.patrimonio_neto);
-      document.getElementById("kpiProyectos").textContent = state.proyectos.length;
-
-      const transpRows = state.instancias.filter((i) => i.es_transparencia).slice(0, 6);
-      const dashTransp = document.getElementById("dashTransparenciaBody");
-      if (!transpRows.length) {
-        dashTransp.innerHTML = `<tr><td colspan="4" class="empty-state">No hay solicitudes de transparencia registradas.</td></tr>`;
-      } else {
-        dashTransp.innerHTML = transpRows.map((inst) => {
-          const ev = evaluarPlazoTransparencia(inst);
-          return `
-            <tr>
-              <td><strong>${inst.organismo}</strong><br><span class="project-meta">${inst.asunto}</span></td>
-              <td>${inst.fecha_envio}</td>
-              <td>${ev.limite}</td>
-              <td><span class="badge ${ev.badge}">${ev.texto}</span></td>
-            </tr>
-          `;
-        }).join("");
-      }
-
-      const dashActas = document.getElementById("dashActasBody");
-      const ultimasActas = state.actas.slice(0, 5);
-      if (!ultimasActas.length) {
-        dashActas.innerHTML = `<tr><td colspan="3" class="empty-state">Sin actas registradas.</td></tr>`;
-      } else {
-        dashActas.innerHTML = ultimasActas.map((a) => `
-          <tr>
-            <td><strong>${a.titulo}</strong></td>
-            <td><span class="badge badge-info">${a.tipo}</span></td>
-            <td>${a.fecha}</td>
-          </tr>
-        `).join("");
+    // Cuotas y recibos
+    async function cargarCuotasPendientes() {
+      const tbody = document.querySelector("#tablaCuotas tbody");
+      try {
+        const cuotas = await tauriInvoke("list_cuotas_pendientes");
+        tbody.innerHTML = cuotas.length
+          ? cuotas.map((c) => `
+              <tr>
+                <td>${c.id}</td>
+                <td>${escapeHtml(c.socio_nombre)}</td>
+                <td>${String(c.mes).padStart(2, "0")}/${c.año}</td>
+                <td>${Number(c.importe).toFixed(2)} €</td>
+                <td>${escapeHtml(c.forma_pago)}</td>
+                <td>${escapeHtml(c.estado)}</td>
+                <td>${c.numero_recibo ? `<span class="badge">${escapeHtml(c.numero_recibo)}</span>` : "-"}</td>
+                <td>
+                  <button type="button" onclick="pagarCuotaUI(${c.id})">Marcar pagada</button>
+                  <button type="button" class="primary" onclick="emitirReciboCuotaUI(${c.id})">Emitir recibo</button>
+                </td>
+              </tr>
+            `).join("")
+          : `<tr><td colspan="8">No hay cuotas pendientes.</td></tr>`;
+      } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="8">Error: ${escapeHtml(err)}</td></tr>`;
       }
     }
 
-    function renderSocios() {
-      const q = (document.getElementById("filtroSocios")?.value || "").toLowerCase().trim();
-      const body = document.getElementById("sociosBody");
-      const lista = state.socios.filter((s) =>
-        !q || `${s.nombre} ${s.apellidos} ${s.dni}`.toLowerCase().includes(q)
-      );
-
-      if (!lista.length) {
-        body.innerHTML = `<tr><td colspan="6" class="empty-state">No hay socios que coincidan con el filtro.</td></tr>`;
-      } else {
-        body.innerHTML = lista.map((s) => `
-          <tr>
-            <td><strong>${s.apellidos}, ${s.nombre}</strong></td>
-            <td>${s.dni || "—"}</td>
-            <td>${formatEur(s.cuota_mensual)}</td>
-            <td>${Number(s.periodicidad_cuota) === 2 ? "Anual" : "Mensual"}</td>
-            <td><span class="badge badge-success">${s.estado}</span></td>
-            <td>${s.es_familia ? "Unidad familiar" : "Individual"}</td>
-          </tr>
-        `).join("");
+    window.pagarCuotaUI = async (cuotaId) => {
+      const fechaPago = document.getElementById("fechaPagoCuota").value || new Date().toISOString().slice(0, 10);
+      try {
+        await tauriInvoke("pagar_cuota", { cuotaId, fechaPago });
+        setGlobalStatus(`Cuota #${cuotaId} marcada como pagada.`);
+        await cargarCuotasPendientes();
+      } catch (err) {
+        setGlobalStatus(`Error al pagar cuota: ${err}`);
       }
+    };
 
-      const cuotasBody = document.getElementById("cuotasBody");
-      if (!state.cuotas.length) {
-        cuotasBody.innerHTML = `<tr><td colspan="5" class="empty-state">No hay cuotas pendientes.</td></tr>`;
-      } else {
-        cuotasBody.innerHTML = state.cuotas.map((c) => `
-          <tr>
-            <td>${c.socio_nombre}</td>
-            <td>${c.mes}/${c.año}</td>
-            <td>${formatEur(c.importe)}</td>
-            <td>${c.forma_pago}</td>
-            <td><button class="btn btn-sm btn-success" onclick="marcarCuotaPagada(${c.id})">Marcar pagada</button></td>
-          </tr>
-        `).join("");
+    window.emitirReciboCuotaUI = async (cuotaId, rutaDestinoPdf = null) => {
+      const fechaEmision = document.getElementById("fechaPagoCuota").value || new Date().toISOString().slice(0, 10);
+      try {
+        const res = await tauriInvoke("emitir_recibo_cuota", {
+          cuotaId,
+          rutaDestinoPdf,
+          fechaEmision,
+        });
+        setGlobalStatus(`Recibo ${res.numero_recibo} guardado en ${res.ruta_pdf}`);
+        await cargarCuotasPendientes();
+        await cargarInformesEmitidos();
+      } catch (err) {
+        setGlobalStatus(`Error emitiendo recibo: ${err}`);
       }
+    };
+
+    // Instancias, filtros, etiquetas e historial
+    let instanciasCache = [];
+    let instanciaSeleccionadaId = null;
+
+    async function cargarEtiquetasFiltro() {
+      const sel = document.getElementById("filtroEtiqueta");
+      if (!sel) return;
+      const actual = sel.value;
+      try {
+        const tags = await tauriInvoke("list_etiquetas_instancia");
+        sel.innerHTML =
+          `<option value="">Todas las etiquetas</option>` +
+          tags.map((t) => `<option value="${escapeHtml(t.nombre)}">${escapeHtml(t.nombre)}</option>`).join("");
+        sel.value = actual;
+      } catch (_) {}
     }
 
-    function renderActasYComunicados() {
-      const q = (document.getElementById("filtroActas")?.value || "").toLowerCase().trim();
-      const actasBody = document.getElementById("actasBody");
-      const filtradas = state.actas.filter((a) =>
-        !q || `${a.titulo} ${a.tipo} ${a.acuerdos}`.toLowerCase().includes(q)
-      );
+    function filtrarInstanciasLocal(lista) {
+      const org = (document.getElementById("filtroOrganismo")?.value || "").trim().toLowerCase();
+      const ej = (document.getElementById("filtroEjercicio")?.value || "").trim();
+      const est = document.getElementById("filtroEstado")?.value || "";
+      const tag = (document.getElementById("filtroEtiqueta")?.value || "").trim().toLowerCase();
 
-      if (!filtradas.length) {
-        actasBody.innerHTML = `<tr><td colspan="5" class="empty-state">No hay actas registradas.</td></tr>`;
-      } else {
-        actasBody.innerHTML = filtradas.map((a) => {
-          const dirDef = state.config.directorio_actas_pdf || "actas_asamblea";
-          const rutaRef = a.pdf_ruta || (a.pdf_nombre ? `${a.directorio_ref || dirDef}/${a.pdf_nombre}` : "");
-          return `
-            <tr>
-              <td>${a.fecha}</td>
-              <td><span class="badge badge-info">${a.tipo}</span></td>
-              <td><strong>${a.titulo}</strong></td>
-              <td>
-                ${a.pdf_nombre
-                  ? `<span class="badge badge-success">${a.pdf_nombre}</span><br><span class="project-meta"><code>${rutaRef}</code></span>`
-                  : `<span class="badge badge-neutral">Sin PDF</span>`}
-              </td>
-              <td>
-                <button class="btn btn-sm" onclick="verActa(${a.id})">Ver / PDF</button>
-                <button class="btn btn-sm btn-success" onclick="abrirComunicadoDesdeActa(${a.id})">Comunicar</button>
-                <button class="btn btn-sm btn-danger" onclick="eliminarActa(${a.id})">Borrar</button>
-              </td>
-            </tr>
-          `;
-        }).join("");
-      }
-
-      const comBody = document.getElementById("comunicadosBody");
-      if (!state.comunicados.length) {
-        comBody.innerHTML = `<tr><td colspan="5" class="empty-state">No hay comunicados emitidos.</td></tr>`;
-      } else {
-        comBody.innerHTML = state.comunicados.map((c) => `
-          <tr>
-            <td>${c.fecha}</td>
-            <td><strong>${c.asunto}</strong></td>
-            <td>${c.canal}</td>
-            <td>${c.acta_titulo || "—"}</td>
-            <td><button class="btn btn-sm btn-danger" onclick="eliminarComunicado(${c.id})">Borrar</button></td>
-          </tr>
-        `).join("");
-      }
-
-      const selectActa = document.getElementById("comActaId");
-      if (selectActa) {
-        selectActa.innerHTML = `<option value="">Sin acta vinculada</option>` +
-          state.actas.map((a) => `<option value="${a.id}">${a.fecha} · ${a.titulo}</option>`).join("");
-      }
-    }
-
-    function renderInstancias() {
-      const orgFilter = document.getElementById("filtroOrganismo")?.value || "";
-      const soloTransp = Boolean(document.getElementById("filtroSoloTransparencia")?.checked);
-      const body = document.getElementById("instanciasBody");
-
-      const lista = state.instancias.filter((inst) => {
-        if (orgFilter && inst.organismo !== orgFilter) return false;
-        if (soloTransp && !inst.es_transparencia) return false;
+      return lista.filter((inst) => {
+        if (org && !String(inst.organismo || "").toLowerCase().includes(org)) return false;
+        if (ej && String(inst.ejercicio ?? "") !== ej) return false;
+        if (est && inst.estado !== est) return false;
+        if (tag && !(inst.etiquetas || []).some((e) => String(e).toLowerCase() === tag)) return false;
         return true;
       });
-
-      if (!lista.length) {
-        body.innerHTML = `<tr><td colspan="7" class="empty-state">No hay instancias que coincidan con el filtro.</td></tr>`;
-        return;
-      }
-
-      body.innerHTML = lista.map((inst) => {
-        const ev = evaluarPlazoTransparencia(inst);
-        const dirDef = state.config.directorio_instancias_pdf || "instancias_organismos";
-        const rutaRef = inst.pdf_ruta || (inst.pdf_nombre ? `${inst.directorio_ref || dirDef}/${inst.pdf_nombre}` : "");
-        return `
-          <tr>
-            <td>${inst.fecha_envio}</td>
-            <td><strong>${inst.organismo}</strong></td>
-            <td><strong>${inst.asunto}</strong><br><span class="project-meta">${inst.descripcion || ""}</span></td>
-            <td>
-              ${inst.es_transparencia
-                ? `<span class="badge badge-info">Transparencia (${inst.plazo_dias || 30}d · aviso ${inst.dias_aviso ?? 5}d)</span>`
-                : `<span class="badge badge-neutral">Ordinaria</span>`}
-            </td>
-            <td><span class="badge ${ev.badge}">${ev.texto}</span></td>
-            <td>
-              ${inst.pdf_nombre
-                ? `<span class="badge badge-success">${inst.pdf_nombre}</span><br><span class="project-meta"><code>${rutaRef}</code></span>`
-                : `<span class="badge badge-neutral">Sin PDF</span>`}
-            </td>
-            <td>
-              <button class="btn btn-sm" onclick="verInstancia(${inst.id})">Ver</button>
-              <button class="btn btn-sm btn-danger" onclick="eliminarInstancia(${inst.id})">Borrar</button>
-            </td>
-          </tr>
-        `;
-      }).join("");
     }
 
-    function renderContabilidadYInventario() {
-      const pBody = document.getElementById("partidasBody");
-      pBody.innerHTML = state.partidas.length
-        ? state.partidas.map((p) => {
-            const proyNombre = p.proyecto_nombre ||
-              (p.proyecto_id ? state.proyectos.find((pr) => Number(pr.id) === Number(p.proyecto_id))?.nombre : null);
-            return `
-              <tr>
-                <td>${p.fecha}</td>
-                <td>${p.descripcion}</td>
-                <td>${proyNombre ? `<span class="badge badge-info">${proyNombre}</span>` : `<span class="project-meta">—</span>`}</td>
-                <td><span class="badge ${p.tipo === "Ingreso" ? "badge-success" : "badge-warning"}">${p.tipo}</span></td>
-                <td>${formatEur(p.importe)}</td>
-              </tr>
-            `;
-          }).join("")
-        : `<tr><td colspan="5" class="empty-state">Sin partidas registradas.</td></tr>`;
-
-      const prBody = document.getElementById("proyectosBody");
-      prBody.innerHTML = state.proyectos.length
-        ? state.proyectos.map((pr) => `
-            <tr>
-              <td><strong>${pr.nombre}</strong></td>
-              <td>${pr.fecha_inicio}</td>
-              <td><span class="badge badge-info">${pr.estado}</span></td>
-              <td>${formatEur(pr.presupuesto)}</td>
+    function renderInstancias(lista) {
+      const tbody = document.querySelector("#tablaInstancias tbody");
+      tbody.innerHTML = lista.length
+        ? lista.map((inst) => `
+            <tr style="cursor:pointer;" onclick="abrirExpedienteInstancia(${inst.id})">
+              <td>${inst.id}</td>
+              <td>${escapeHtml(inst.fecha_envio)}</td>
+              <td>${inst.ejercicio ?? "-"}</td>
+              <td>${escapeHtml(inst.organismo)}</td>
+              <td>${escapeHtml(inst.asunto)}</td>
+              <td><span class="badge">${escapeHtml(inst.estado || "Presentada")}</span></td>
+              <td>${(inst.etiquetas || []).map((t) => `<span class="badge">${escapeHtml(t)}</span>`).join("") || "-"}</td>
+              <td>${escapeHtml(inst.expediente_ref || "-")}</td>
             </tr>
           `).join("")
-        : `<tr><td colspan="4" class="empty-state">Sin proyectos registrados.</td></tr>`;
-
-      const ejBody = document.getElementById("ejecucionProyectosBody");
-      const ejecucion = state.ejecucionProyectos?.length ? state.ejecucionProyectos : calcularEjecucionLocal();
-      ejBody.innerHTML = ejecucion.length
-        ? ejecucion.map((e) => {
-            const pct = Number(e.porcentaje_presupuesto_ejecutado || 0);
-            const badgeCls = pct > 100 ? "badge-danger" : pct >= 80 ? "badge-warning" : "badge-success";
-            return `
-              <tr>
-                <td><strong>${e.proyecto_nombre}</strong></td>
-                <td>${formatEur(e.presupuesto)}</td>
-                <td>${formatEur(e.ingresos_asociados)}</td>
-                <td>${formatEur(e.gastos_asociados)}</td>
-                <td>${formatEur(e.saldo_proyecto)}</td>
-                <td><span class="badge ${badgeCls}">${pct.toFixed(1)}%</span></td>
-              </tr>
-            `;
-          }).join("")
-        : `<tr><td colspan="6" class="empty-state">No hay proyectos para mostrar ejecución.</td></tr>`;
-
-      const resBody = document.getElementById("resumenAnualBody");
-      const resumen = state.resumenAnual?.length ? state.resumenAnual : calcularResumenAnualLocal();
-      resBody.innerHTML = resumen.length
-        ? resumen.map((r) => `
-            <tr>
-              <td><strong>${r.anio}</strong></td>
-              <td>${formatEur(r.ingresos_partidas)}</td>
-              <td>${formatEur(r.cuotas_cobradas)}</td>
-              <td>${formatEur(r.gastos_partidas)}</td>
-              <td><span class="badge ${Number(r.resultado_neto) >= 0 ? "badge-success" : "badge-danger"}">${formatEur(r.resultado_neto)}</span></td>
-            </tr>
-          `).join("")
-        : `<tr><td colspan="5" class="empty-state">Sin datos anuales todavía.</td></tr>`;
-
-      const aBody = document.getElementById("activosBody");
-      aBody.innerHTML = state.activos.length
-        ? state.activos.map((a) => `
-            <tr>
-              <td><strong>${a.nombre}</strong></td>
-              <td>${a.tipo}</td>
-              <td>${a.fecha_compra}</td>
-              <td>${formatEur(a.valor_compra)}</td>
-              <td><span class="badge badge-success">${a.estado}</span></td>
-            </tr>
-          `).join("")
-        : `<tr><td colspan="5" class="empty-state">Sin activos registrados.</td></tr>`;
+        : `<tr><td colspan="8">No hay instancias que coincidan con el filtro.</td></tr>`;
     }
 
-    function renderAll() {
-      renderAlertasPlazo();
-      renderDashboard();
-      renderSocios();
-      renderActasYComunicados();
-      renderInstancias();
-      renderContabilidadYInventario();
-    }
-
-    function irSeccion(secId) {
-      const nombre = (state.config?.nombre_asociacion || "Asociación").trim();
-      const titles = {
-        dashboard: ["Panel general", `Resumen de actividad y plazos de ${nombre}`],
-        socios: ["Socios y cuotas", `Gestión de socios y cuotas de ${nombre}`],
-        actas: ["Actas y comunicados", `Archivo de actas con PDF y comunicados de ${nombre}`],
-        instancias: ["Instancias a organismos", `Instancias enviadas y control de plazos de transparencia`],
-        contabilidad: ["Contabilidad y proyectos", `Partidas, ejecución por proyecto, cierre anual y balance`],
-        inventario: ["Inventario y préstamos", `Bienes y materiales de ${nombre}`],
-        tools: ["Tools · Backups y BD", `Copias de seguridad, restauración, desfragmentación y ZIP de ${nombre}`]
-      };
-      document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.section === secId));
-      document.querySelectorAll(".section").forEach((s) => s.classList.toggle("active", s.id === `sec-${secId}`));
-      const [t, sub] = titles[secId] || titles.dashboard;
-      document.getElementById("pageTitle").textContent = t;
-      document.getElementById("pageSub").textContent = sub;
-    }
-
-    function leerArchivoComoDataUrl(fileInput, infoId, targetStateKey, onLoaded = null) {
-      const file = fileInput.files?.[0];
-      const infoEl = document.getElementById(infoId);
-      if (!file) {
-        state[targetStateKey] = null;
-        if (infoEl) infoEl.textContent = "Sin archivo seleccionado";
-        return;
+    async function cargarInstancias() {
+      try {
+        instanciasCache = await tauriInvoke("list_instancias");
+        await cargarEtiquetasFiltro();
+        renderInstancias(filtrarInstanciasLocal(instanciasCache));
+      } catch (err) {
+        setGlobalStatus(`Error cargando instancias: ${err}`);
       }
-      const reader = new FileReader();
-      reader.onload = () => {
-        const ext = (file.name.split(".").pop() || "").toLowerCase();
-        const payload = { nombre: file.name, ext, dataUrl: reader.result };
-        state[targetStateKey] = payload;
-        if (infoEl) infoEl.textContent = `Archivo listo: ${file.name}`;
-        if (typeof onLoaded === "function") onLoaded(payload);
-      };
-      reader.readAsDataURL(file);
     }
 
-    function verActa(actaId) {
-      const acta = state.actas.find((x) => Number(x.id) === Number(actaId));
-      if (!acta) return;
-      const dirDef = state.config.directorio_actas_pdf || "actas_asamblea";
-      const rutaDisco = acta.pdf_ruta || (acta.pdf_nombre ? `${acta.directorio_ref || dirDef}/${acta.pdf_nombre}` : "");
-      document.getElementById("verActaTitulo").textContent = acta.titulo;
-      document.getElementById("verActaBody").innerHTML = `
-        <p class="project-meta"><strong>Tipo:</strong> ${acta.tipo} · <strong>Fecha:</strong> ${acta.fecha}</p>
-        <p style="margin-top:8px;"><strong>Asistentes:</strong> ${acta.asistentes || "No especificados"}</p>
-        <p style="margin-top:10px;"><strong>Acuerdos:</strong></p>
-        <p style="white-space:pre-line; margin-top:4px;">${acta.acuerdos}</p>
-        <div class="pdf-preview-box">
-          ${acta.pdf_data_url
-            ? `<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-                 <div>
-                   <strong>PDF adjunto: ${acta.pdf_nombre || "acta.pdf"}</strong>
-                   ${rutaDisco ? `<div class="project-meta">Guardado en directorio: <code>${rutaDisco}</code></div>` : ""}
-                 </div>
-                 <a class="btn btn-sm btn-primary" href="${acta.pdf_data_url}" download="${acta.pdf_nombre || "acta.pdf"}">Descargar PDF</a>
-               </div>
-               <iframe class="pdf-frame" src="${acta.pdf_data_url}" title="Vista previa PDF acta"></iframe>`
-            : (rutaDisco || acta.pdf_nombre)
-              ? `<span class="project-meta">PDF guardado en directorio: <strong><code>${rutaDisco || acta.pdf_nombre}</code></strong></span>`
-              : `<span class="project-meta">No se adjuntó PDF en esta acta.</span>`
-          }
-        </div>
-      `;
-      document.getElementById("btnCrearComunicadoDesdeActa").onclick = () => {
-        closeModal("modalVerActa");
-        abrirComunicadoDesdeActa(acta.id);
-      };
-      openModal("modalVerActa");
-    }
-
-    function abrirComunicadoDesdeActa(actaId) {
-      const acta = state.actas.find((x) => Number(x.id) === Number(actaId));
-      document.getElementById("comFecha").value = hoyIso();
-      if (acta) {
-        document.getElementById("comAsunto").value = `Comunicado · ${acta.titulo}`;
-        document.getElementById("comActaId").value = String(acta.id);
-        document.getElementById("comMensaje").value =
-          `Estimados socios,\n\nLes trasladamos los acuerdos de "${acta.titulo}" (${acta.fecha}):\n\n${acta.acuerdos}`;
-      }
-      openModal("modalComunicado");
-    }
-
-    async function eliminarActa(id) {
-      if (state.tauriOnline) {
-        try {
-          await tauriInvoke("delete_acta", { actaId: Number(id) });
-          await cargarTodo();
-          showToast("Acta eliminada de la base de datos");
-          return;
-        } catch (err) {
-          showToast(`Error eliminando acta: ${err}`);
-          return;
-        }
-      }
-      state.actas = state.actas.filter((x) => Number(x.id) !== Number(id));
-      guardarLocalJson(LOCAL_ACTAS_KEY, state.actas);
-      renderActasYComunicados();
-      renderDashboard();
-      showToast("Acta eliminada");
-    }
-
-    async function eliminarComunicado(id) {
-      if (state.tauriOnline) {
-        try {
-          await tauriInvoke("delete_comunicado", { comunicadoId: Number(id) });
-          await cargarTodo();
-          showToast("Comunicado eliminado de la base de datos");
-          return;
-        } catch (err) {
-          showToast(`Error eliminando comunicado: ${err}`);
-          return;
-        }
-      }
-      state.comunicados = state.comunicados.filter((x) => Number(x.id) !== Number(id));
-      guardarLocalJson(LOCAL_COMUNICADOS_KEY, state.comunicados);
-      renderActasYComunicados();
-      renderDashboard();
-      showToast("Comunicado eliminado");
-    }
-
-    function verInstancia(instId) {
-      const inst = state.instancias.find((x) => Number(x.id) === Number(instId));
+    window.abrirExpedienteInstancia = async (instanciaId) => {
+      const inst = instanciasCache.find((i) => i.id === instanciaId);
       if (!inst) return;
-      const ev = evaluarPlazoTransparencia(inst);
-      const dirDef = state.config.directorio_instancias_pdf || "instancias_organismos";
-      const rutaDisco = inst.pdf_ruta || (inst.pdf_nombre ? `${inst.directorio_ref || dirDef}/${inst.pdf_nombre}` : "");
-      document.getElementById("verInstTitulo").textContent = `${inst.organismo} · ${inst.asunto}`;
-      document.getElementById("verInstBody").innerHTML = `
-        <p class="project-meta"><strong>Fecha de envío:</strong> ${inst.fecha_envio}</p>
-        <p style="margin-top:8px;">
-          <strong>Transparencia:</strong>
-          ${inst.es_transparencia
-            ? `Sí · Plazo: ${inst.plazo_dias || 30} días · Aviso: ${inst.dias_aviso ?? 5} días antes · <span class="badge ${ev.badge}">${ev.texto}</span>`
-            : "No"}
-        </p>
-        <p style="margin-top:10px;"><strong>Descripción / registro:</strong></p>
-        <p style="white-space:pre-line; margin-top:4px;">${inst.descripcion || "Sin descripción adicional."}</p>
-        <div class="pdf-preview-box" id="verInstPdfBox">
-          ${inst.pdf_data_url
-            ? `<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-                 <div>
-                   <strong>PDF: ${inst.pdf_nombre || "instancia.pdf"}</strong>
-                   ${rutaDisco ? `<div class="project-meta">Guardado en directorio: <code>${rutaDisco}</code></div>` : ""}
-                 </div>
-                 <a class="btn btn-sm btn-primary" href="${inst.pdf_data_url}" download="${inst.pdf_nombre || "instancia.pdf"}">Descargar PDF</a>
-               </div>
-               <iframe class="pdf-frame" src="${inst.pdf_data_url}" title="Vista previa del PDF de la instancia"></iframe>`
-            : (rutaDisco || inst.pdf_nombre)
-              ? `<span class="project-meta">PDF guardado en directorio: <strong><code>${rutaDisco || inst.pdf_nombre}</code></strong></span>`
-              : `<span class="project-meta">Esta instancia no tiene PDF adjunto.</span>`
-          }
-        </div>
-      `;
-      openModal("modalVerInstancia");
+      instanciaSeleccionadaId = instanciaId;
+
+      document.getElementById("detalleInstanciaV020").style.display = "block";
+      document.getElementById("tituloInstanciaActiva").textContent =
+        `Expediente #${inst.id} — ${inst.organismo} (${inst.asunto})`;
+      document.getElementById("instEstadoEdit").value = inst.estado || "Presentada";
+      document.getElementById("instExpedienteEdit").value = inst.expediente_ref || "";
+      document.getElementById("instEtiquetasEdit").value = (inst.etiquetas || []).join(", ");
+      document.getElementById("eventoFecha").value = new Date().toISOString().slice(0, 10);
+
+      await refrescarEventosInstancia(instanciaId);
+    };
+
+    async function refrescarEventosInstancia(instanciaId) {
+      const ul = document.getElementById("listaEventosInstancia");
+      const eventos = await tauriInvoke("list_instancia_eventos", { instanciaId });
+      ul.innerHTML = eventos.length
+        ? eventos.map((ev) => `
+            <li>
+              <strong>[${escapeHtml(ev.fecha)}] ${escapeHtml(ev.tipo)}</strong>: ${escapeHtml(ev.resumen)}
+              ${ev.ruta_adjunto_pdf ? ` — <code>${escapeHtml(ev.ruta_adjunto_pdf)}</code>` : ""}
+              <button type="button" onclick="borrarEventoInstancia(${ev.id})">Eliminar</button>
+            </li>
+          `).join("")
+        : `<li>Sin eventos registrados en este expediente.</li>`;
     }
 
-    async function eliminarInstancia(instId) {
-      if (state.tauriOnline) {
-        try {
-          await tauriInvoke("delete_instancia", { instanciaId: Number(instId) });
-          await cargarTodo();
-          showToast("Instancia eliminada de la base de datos");
-          return;
-        } catch (err) {
-          showToast(`Error eliminando instancia: ${err}`);
-          return;
-        }
-      }
-      state.instancias = state.instancias.filter((x) => Number(x.id) !== Number(instId));
-      guardarLocalJson(LOCAL_INSTANCIAS_KEY, state.instancias);
-      renderInstancias();
-      renderDashboard();
-      renderAlertasPlazo();
-      showToast("Instancia eliminada");
-    }
+    window.borrarEventoInstancia = async (eventoId) => {
+      await tauriInvoke("delete_instancia_evento", { eventoId });
+      if (instanciaSeleccionadaId) await refrescarEventosInstancia(instanciaSeleccionadaId);
+    };
 
-    async function marcarCuotaPagada(cuotaId) {
-      if (!state.tauriOnline) return;
-      await tauriInvoke("pagar_cuota", { cuotaId: Number(cuotaId), fechaPago: hoyIso() });
-      await cargarTodo();
-      showToast("Cuota marcada como pagada");
-    }
+    document.getElementById("btnGuardarMetaInstancia")?.addEventListener("click", async () => {
+      if (!instanciaSeleccionadaId) return;
+      const estado = document.getElementById("instEstadoEdit").value;
+      const expedienteRef = document.getElementById("instExpedienteEdit").value.trim() || null;
+      const etiquetas = document.getElementById("instEtiquetasEdit").value
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
 
-    document.addEventListener("DOMContentLoaded", () => {
-      document.getElementById("actaFecha").value = hoyIso();
-      document.getElementById("comFecha").value = hoyIso();
-      document.getElementById("instFechaEnvio").value = hoyIso();
-      document.getElementById("socioFechaAlta").value = hoyIso();
-      document.getElementById("partidaFecha").value = hoyIso();
-      document.getElementById("proyFechaInicio").value = hoyIso();
-      document.getElementById("activoFecha").value = hoyIso();
-
-      document.querySelectorAll(".nav-btn").forEach((btn) => {
-        btn.addEventListener("click", () => irSeccion(btn.dataset.section));
+      await tauriInvoke("actualizar_instancia_estado_y_etiquetas", {
+        instanciaId: instanciaSeleccionadaId,
+        estado,
+        expedienteRef,
+        etiquetas,
       });
-
-      document.getElementById("btnConfiguracion").addEventListener("click", abrirModalConfiguracion);
-      document.getElementById("btnNuevaActa").addEventListener("click", () => {
-        document.getElementById("actaDirectorio").value = state.config.directorio_actas_pdf || "actas_asamblea";
-        openModal("modalActa");
-      });
-      document.getElementById("btnNuevoComunicado").addEventListener("click", () => openModal("modalComunicado"));
-      document.getElementById("btnNuevaInstancia").addEventListener("click", () => {
-        document.getElementById("instDirectorio").value = state.config.directorio_instancias_pdf || "instancias_organismos";
-        openModal("modalInstancia");
-      });
-
-      // Acciones del apartado Tools
-      document.getElementById("btnCrearBackupDb").addEventListener("click", async () => {
-        const rutaDestino = (document.getElementById("toolBackupDestino").value || "").trim();
-        const logEl = document.getElementById("toolBackupLog");
-        if (!rutaDestino) {
-          showToast("Indica una ruta de destino para el backup");
-          return;
-        }
-        if (!state.tauriOnline) {
-          logEl.textContent = "Disponible en modo Tauri conectado a SQLite.";
-          showToast("Requiere backend Tauri / SQLite");
-          return;
-        }
-        try {
-          await tauriInvoke("crear_backup", { rutaDestino });
-          logEl.textContent = `Copia de seguridad .db creada en: ${rutaDestino}`;
-          showToast("Backup .db creado");
-        } catch (err) {
-          logEl.textContent = `Error al crear backup: ${err}`;
-          showToast(`Error: ${err}`);
-        }
-      });
-
-      document.getElementById("btnDesfragmentarDb").addEventListener("click", async () => {
-        const logEl = document.getElementById("toolBackupLog");
-        if (!state.tauriOnline) {
-          logEl.textContent = "Disponible en modo Tauri conectado a SQLite.";
-          showToast("Requiere backend Tauri / SQLite");
-          return;
-        }
-        try {
-          await tauriInvoke("desfragmentar_db");
-          logEl.textContent = "Base de datos desfragmentada y optimizada (VACUUM / PRAGMA optimize).";
-          showToast("Base de datos desfragmentada");
-        } catch (err) {
-          logEl.textContent = `Error al desfragmentar BD: ${err}`;
-          showToast(`Error: ${err}`);
-        }
-      });
-
-      document.getElementById("btnRestaurarBackupDb").addEventListener("click", async () => {
-        const rutaOrigen = (document.getElementById("toolRestaurarOrigen").value || "").trim();
-        const logEl = document.getElementById("toolBackupLog");
-        if (!rutaOrigen) {
-          showToast("Indica la ruta del archivo .db a restaurar");
-          return;
-        }
-        if (!state.tauriOnline) {
-          logEl.textContent = "Disponible en modo Tauri conectado a SQLite.";
-          showToast("Requiere backend Tauri / SQLite");
-          return;
-        }
-        try {
-          await tauriInvoke("restaurar_backup", { rutaOrigen });
-          await cargarTodo();
-          logEl.textContent = `Base de datos restaurada desde: ${rutaOrigen}`;
-          showToast("Base de datos restaurada");
-        } catch (err) {
-          logEl.textContent = `Error al restaurar BD: ${err}`;
-          showToast(`Error: ${err}`);
-        }
-      });
-
-      document.getElementById("btnCrearBackupZip").addEventListener("click", async () => {
-        const rutaZip = (document.getElementById("toolZipRuta").value || "").trim();
-        const dirActasRef = (document.getElementById("toolZipDirActas").value || state.config.directorio_actas_pdf || "actas_asamblea").trim();
-        const zipLog = document.getElementById("toolZipLog");
-        if (!rutaZip) {
-          showToast("Indica la ruta del archivo ZIP");
-          return;
-        }
-        if (!state.tauriOnline) {
-          zipLog.textContent = "Disponible en modo Tauri conectado a SQLite.";
-          showToast("Requiere backend Tauri / SQLite");
-          return;
-        }
-        try {
-          const res = await tauriInvoke("crear_backup_zip_con_db", {
-            rutaZip,
-            directorioActasRef: dirActasRef,
-            actas: state.actas.map((a) => ({
-              id: a.id,
-              titulo: a.titulo,
-              tipo: a.tipo,
-              fecha: a.fecha,
-              asistentes: a.asistentes,
-              acuerdos: a.acuerdos,
-              directorio_ref: a.directorio_ref || dirActasRef,
-              pdf_nombre: a.pdf_nombre || null,
-              pdf_ruta: a.pdf_ruta || null,
-              pdf_data_url: a.pdf_data_url || null
-            })),
-            comunicados: state.comunicados.map((c) => ({
-              id: c.id,
-              asunto: c.asunto,
-              fecha: c.fecha,
-              canal: c.canal,
-              acta_id: c.acta_id ?? null,
-              acta_titulo: c.acta_titulo ?? null,
-              mensaje: c.mensaje
-            }))
-          });
-          zipLog.textContent = `ZIP generado en: ${res?.ruta_zip || rutaZip} · Actas: ${res?.total_actas ?? state.actas.length} · PDFs incluidos: ${res?.pdfs_incluidos ?? 0}`;
-          showToast("Backup ZIP generado");
-        } catch (err) {
-          zipLog.textContent = `Error al generar ZIP: ${err}`;
-          showToast(`Error: ${err}`);
-        }
-      });
-
-      document.getElementById("cfgIconoTipo").addEventListener("change", () => {
-        actualizarVisibilidadCampoIcono();
-        const tipo = document.getElementById("cfgIconoTipo").value;
-        const previewCfg = {
-          ...state.config,
-          icono_tipo: tipo,
-          icono_valor: document.getElementById("cfgIconoTexto").value || "GA",
-          icono_data_url: state.iconoBorrador?.dataUrl || state.config.icono_data_url
-        };
-        renderIconoEnElemento(document.getElementById("cfgIconoPreviewBox"), previewCfg);
-      });
-
-      document.getElementById("cfgIconoTexto").addEventListener("input", () => {
-        if (document.getElementById("cfgIconoTipo").value === "texto") {
-          renderIconoEnElemento(document.getElementById("cfgIconoPreviewBox"), {
-            icono_tipo: "texto",
-            icono_valor: document.getElementById("cfgIconoTexto").value || "GA"
-          });
-        }
-      });
-
-      document.getElementById("cfgIconoFile").addEventListener("change", (e) => {
-        leerArchivoComoDataUrl(e.target, "cfgIconoInfo", "iconoBorrador", (payload) => {
-          renderIconoEnElemento(document.getElementById("cfgIconoPreviewBox"), {
-            icono_tipo: "imagen",
-            icono_data_url: payload.dataUrl
-          });
-        });
-      });
-
-      document.getElementById("formConfiguracion").addEventListener("submit", async (e) => {
-        e.preventDefault();
-        const nombre = document.getElementById("cfgNombre").value.trim() || "Gestor Asociación";
-        const subtitulo = document.getElementById("cfgSubtitulo").value.trim();
-        const iconoTipo = document.getElementById("cfgIconoTipo").value === "imagen" ? "imagen" : "texto";
-        const dirActas = document.getElementById("cfgDirActas").value.trim() || "actas_asamblea";
-        const dirInstancias = document.getElementById("cfgDirInstancias").value.trim() || "instancias_organismos";
-
-        let iconoValor = document.getElementById("cfgIconoTexto").value.trim() || "GA";
-        let iconoDataUrl = state.config.icono_data_url || null;
-
-        if (iconoTipo === "imagen") {
-          if (state.iconoBorrador?.dataUrl) {
-            iconoDataUrl = state.iconoBorrador.dataUrl;
-          }
-          if (!iconoDataUrl) {
-            showToast("Selecciona una imagen o cambia el tipo de icono a siglas/emoji");
-            return;
-          }
-        } else {
-          iconoDataUrl = null;
-        }
-
-        let nuevaCfg = {
-          nombre_asociacion: nombre,
-          subtitulo_asociacion: subtitulo,
-          icono_tipo: iconoTipo,
-          icono_valor: iconoValor,
-          icono_data_url: iconoDataUrl,
-          directorio_actas_pdf: dirActas,
-          directorio_instancias_pdf: dirInstancias
-        };
-
-        if (state.tauriOnline) {
-          try {
-            const guardada = await tauriInvoke("save_configuracion", {
-              configuracion: nuevaCfg,
-              iconoBase64: state.iconoBorrador?.dataUrl || null,
-              iconoExt: state.iconoBorrador?.ext || null
-            });
-            if (guardada) {
-              nuevaCfg = { ...nuevaCfg, ...guardada };
-            }
-          } catch (err) {
-            showToast(`Error guardando configuración: ${err}`);
-            return;
-          }
-        }
-
-        state.config = nuevaCfg;
-        guardarLocalConfig(state.config);
-        state.iconoBorrador = null;
-        document.getElementById("actaDirectorio").value = dirActas;
-        document.getElementById("instDirectorio").value = dirInstancias;
-        document.getElementById("toolZipDirActas").value = dirActas;
-        aplicarConfiguracionVisual();
-        renderActasYComunicados();
-        renderInstancias();
-        closeModal("modalConfiguracion");
-        showToast("Configuración de la asociación guardada");
-      });
-
-      document.getElementById("actaPdfFile").addEventListener("change", (e) => {
-        leerArchivoComoDataUrl(e.target, "actaPdfInfo", "actaPdfBorrador");
-      });
-
-      document.getElementById("instPdfFile").addEventListener("change", (e) => {
-        leerArchivoComoDataUrl(e.target, "instPdfInfo", "instanciaPdfBorrador");
-      });
-
-      document.getElementById("filtroSocios").addEventListener("input", renderSocios);
-      document.getElementById("filtroActas").addEventListener("input", renderActasYComunicados);
-      document.getElementById("filtroOrganismo").addEventListener("change", renderInstancias);
-      document.getElementById("filtroSoloTransparencia").addEventListener("change", renderInstancias);
-
-      document.getElementById("formActa").addEventListener("submit", async (e) => {
-        e.preventDefault();
-        const dirDefActas = state.config.directorio_actas_pdf || "actas_asamblea";
-        const dirRef = (document.getElementById("actaDirectorio")?.value || dirDefActas).trim() || dirDefActas;
-        const pdfNombre = state.actaPdfBorrador?.nombre || null;
-        const sep = dirRef.includes("\\") ? "\\" : "/";
-        const pdfRutaCalc = pdfNombre ? `${dirRef.replace(/[\\/]+$/, "")}${sep}${pdfNombre}` : null;
-
-        let nuevaActa = {
-          id: Date.now(),
-          titulo: document.getElementById("actaTitulo").value.trim(),
-          tipo: document.getElementById("actaTipo").value,
-          fecha: document.getElementById("actaFecha").value || hoyIso(),
-          asistentes: document.getElementById("actaAsistentes").value.trim(),
-          acuerdos: document.getElementById("actaAcuerdos").value.trim(),
-          directorio_ref: dirRef,
-          pdf_nombre: pdfNombre,
-          pdf_ruta: pdfRutaCalc,
-          pdf_data_url: state.actaPdfBorrador?.dataUrl || null
-        };
-
-        if (state.tauriOnline) {
-          try {
-            const guardadaDb = await tauriInvoke("insert_acta", {
-              acta: {
-                id: 0,
-                titulo: nuevaActa.titulo,
-                tipo: nuevaActa.tipo,
-                fecha: nuevaActa.fecha,
-                asistentes: nuevaActa.asistentes,
-                acuerdos: nuevaActa.acuerdos,
-                directorio_ref: nuevaActa.directorio_ref,
-                pdf_nombre: nuevaActa.pdf_nombre,
-                pdf_ruta: nuevaActa.pdf_ruta
-              },
-              pdfBase64: state.actaPdfBorrador?.dataUrl || null
-            });
-            if (guardadaDb) {
-              nuevaActa = { ...nuevaActa, ...guardadaDb };
-            }
-            await cargarTodo();
-          } catch (err) {
-            showToast(`Error guardando acta en SQLite: ${err}`);
-            return;
-          }
-        } else {
-          state.actas.unshift(nuevaActa);
-          guardarLocalJson(LOCAL_ACTAS_KEY, state.actas);
-          renderActasYComunicados();
-          renderDashboard();
-        }
-
-        state.actaPdfBorrador = null;
-        document.getElementById("formActa").reset();
-        document.getElementById("actaFecha").value = hoyIso();
-        document.getElementById("actaDirectorio").value = state.config.directorio_actas_pdf || "actas_asamblea";
-        document.getElementById("actaPdfInfo").textContent = "Sin archivo seleccionado";
-        closeModal("modalActa");
-        showToast("Acta guardada en BD y PDF en directorio");
-      });
-
-      document.getElementById("formComunicado").addEventListener("submit", async (e) => {
-        e.preventDefault();
-        const actaIdRaw = document.getElementById("comActaId").value;
-        const actaVinc = actaIdRaw ? state.actas.find((a) => Number(a.id) === Number(actaIdRaw)) : null;
-        const nuevoCom = {
-          id: Date.now(),
-          asunto: document.getElementById("comAsunto").value.trim(),
-          fecha: document.getElementById("comFecha").value || hoyIso(),
-          canal: document.getElementById("comCanal").value,
-          acta_id: actaVinc ? Number(actaVinc.id) : null,
-          acta_titulo: actaVinc ? actaVinc.titulo : null,
-          mensaje: document.getElementById("comMensaje").value.trim()
-        };
-
-        if (state.tauriOnline) {
-          try {
-            await tauriInvoke("insert_comunicado", {
-              comunicado: {
-                id: 0,
-                asunto: nuevoCom.asunto,
-                fecha: nuevoCom.fecha,
-                canal: nuevoCom.canal,
-                acta_id: nuevoCom.acta_id,
-                acta_titulo: nuevoCom.acta_titulo,
-                mensaje: nuevoCom.mensaje
-              }
-            });
-            await cargarTodo();
-          } catch (err) {
-            showToast(`Error guardando comunicado en SQLite: ${err}`);
-            return;
-          }
-        } else {
-          state.comunicados.unshift(nuevoCom);
-          guardarLocalJson(LOCAL_COMUNICADOS_KEY, state.comunicados);
-          renderActasYComunicados();
-          renderDashboard();
-        }
-
-        document.getElementById("formComunicado").reset();
-        document.getElementById("comFecha").value = hoyIso();
-        closeModal("modalComunicado");
-        showToast("Comunicado guardado en BD");
-      });
-
-      document.getElementById("formInstancia").addEventListener("submit", async (e) => {
-        e.preventDefault();
-        const esTransp = Boolean(document.getElementById("instEsTransparencia").checked);
-        const plazoDias = Number(document.getElementById("instPlazoDias").value) || 30;
-        const diasAviso = Number(document.getElementById("instDiasAviso").value) || 0;
-        const fechaEnvio = document.getElementById("instFechaEnvio").value || hoyIso();
-        const dirDefInst = state.config.directorio_instancias_pdf || "instancias_organismos";
-        const dirRef = (document.getElementById("instDirectorio")?.value || dirDefInst).trim() || dirDefInst;
-        const pdfNombre = state.instanciaPdfBorrador?.nombre || null;
-        const sep = dirRef.includes("\\") ? "\\" : "/";
-        const pdfRutaCalc = pdfNombre ? `${dirRef.replace(/[\\/]+$/, "")}${sep}${pdfNombre}` : null;
-
-        let nuevaInst = {
-          id: Date.now(),
-          organismo: document.getElementById("instOrganismo").value,
-          fecha_envio: fechaEnvio,
-          asunto: document.getElementById("instAsunto").value.trim(),
-          descripcion: document.getElementById("instDescripcion").value.trim(),
-          es_transparencia: esTransp,
-          plazo_dias: plazoDias,
-          dias_aviso: diasAviso,
-          fecha_limite_transparencia: esTransp ? sumarDiasFecha(fechaEnvio, plazoDias) : null,
-          directorio_ref: dirRef,
-          pdf_nombre: pdfNombre,
-          pdf_ruta: pdfRutaCalc,
-          pdf_data_url: state.instanciaPdfBorrador?.dataUrl || null
-        };
-
-        if (state.tauriOnline) {
-          try {
-            const guardadaDb = await tauriInvoke("insert_instancia", {
-              instancia: {
-                id: 0,
-                organismo: nuevaInst.organismo,
-                fecha_envio: nuevaInst.fecha_envio,
-                asunto: nuevaInst.asunto,
-                descripcion: nuevaInst.descripcion,
-                es_transparencia: nuevaInst.es_transparencia,
-                plazo_dias: nuevaInst.plazo_dias,
-                dias_aviso: nuevaInst.dias_aviso,
-                fecha_limite_transparencia: nuevaInst.fecha_limite_transparencia,
-                directorio_ref: nuevaInst.directorio_ref,
-                pdf_nombre: nuevaInst.pdf_nombre,
-                pdf_ruta: nuevaInst.pdf_ruta
-              },
-              pdfBase64: state.instanciaPdfBorrador?.dataUrl || null
-            });
-            if (guardadaDb) {
-              nuevaInst = { ...nuevaInst, ...guardadaDb };
-            }
-            await cargarTodo();
-          } catch (err) {
-            showToast(`Error guardando en SQLite: ${err}`);
-            return;
-          }
-        } else {
-          state.instancias.unshift(nuevaInst);
-          guardarLocalJson(LOCAL_INSTANCIAS_KEY, state.instancias);
-          renderInstancias();
-          renderDashboard();
-          renderAlertasPlazo();
-        }
-
-        state.instanciaPdfBorrador = null;
-        document.getElementById("formInstancia").reset();
-        document.getElementById("instFechaEnvio").value = hoyIso();
-        document.getElementById("instDirectorio").value = state.config.directorio_instancias_pdf || "instancias_organismos";
-        document.getElementById("instPdfInfo").textContent = "Sin archivo seleccionado";
-        closeModal("modalInstancia");
-
-        const avisoPlazo = evaluarPlazoTransparencia(nuevaInst);
-        showToast(
-          avisoPlazo.alerta
-            ? "Instancia guardada en BD · Aviso de plazo de transparencia activo"
-            : "Instancia guardada en BD y PDF en directorio"
-        );
-      });
-
-      document.getElementById("formSocio").addEventListener("submit", async (e) => {
-        e.preventDefault();
-        if (!state.tauriOnline) return;
-        await tauriInvoke("insert_socio", {
-          socio: {
-            id: 0,
-            nombre: document.getElementById("socioNombre").value.trim(),
-            apellidos: document.getElementById("socioApellidos").value.trim(),
-            dni: document.getElementById("socioDni").value.trim(),
-            email: "",
-            telefono: "",
-            direccion: "",
-            fecha_alta: document.getElementById("socioFechaAlta").value || hoyIso(),
-            fecha_baja: null,
-            cuota_mensual: Number(document.getElementById("socioCuota").value) || 0,
-            periodicidad_cuota: Number(document.getElementById("socioPeriodicidad").value) || 1,
-            es_familia: true,
-            estado: "Activo"
-          }
-        });
-        document.getElementById("formSocio").reset();
-        document.getElementById("socioFechaAlta").value = hoyIso();
-        closeModal("modalSocio");
-        await cargarTodo();
-        showToast("Socio guardado en SQLite");
-      });
-
-      document.getElementById("formPartida").addEventListener("submit", async (e) => {
-        e.preventDefault();
-        if (!state.tauriOnline) return;
-        const proyRaw = document.getElementById("partidaProyectoId")?.value || "";
-        const proyectoId = proyRaw ? Number(proyRaw) : null;
-        const proyectoObj = proyectoId ? state.proyectos.find((pr) => Number(pr.id) === proyectoId) : null;
-        await tauriInvoke("insert_partida", {
-          partida: {
-            id: 0,
-            fecha: document.getElementById("partidaFecha").value || hoyIso(),
-            descripcion: document.getElementById("partidaDesc").value.trim(),
-            importe: Number(document.getElementById("partidaImporte").value) || 0,
-            tipo: document.getElementById("partidaTipo").value,
-            referencia: document.getElementById("partidaReferencia").value.trim() || null,
-            proyecto_id: proyectoId,
-            proyecto_nombre: proyectoObj ? proyectoObj.nombre : null
-          }
-        });
-        document.getElementById("formPartida").reset();
-        document.getElementById("partidaFecha").value = hoyIso();
-        closeModal("modalPartida");
-        await cargarTodo();
-        showToast("Partida guardada en SQLite");
-      });
-
-      document.getElementById("formProyecto").addEventListener("submit", async (e) => {
-        e.preventDefault();
-        if (!state.tauriOnline) return;
-        await tauriInvoke("insert_proyecto", {
-          proyecto: {
-            id: 0,
-            nombre: document.getElementById("proyNombre").value.trim(),
-            descripcion: document.getElementById("proyDesc").value.trim(),
-            fecha_inicio: document.getElementById("proyFechaInicio").value || hoyIso(),
-            fecha_fin: null,
-            estado: "Planeacion",
-            presupuesto: Number(document.getElementById("proyPresupuesto").value) || 0
-          }
-        });
-        document.getElementById("formProyecto").reset();
-        document.getElementById("proyFechaInicio").value = hoyIso();
-        closeModal("modalProyecto");
-        await cargarTodo();
-        showToast("Proyecto guardado en SQLite");
-      });
-
-      document.getElementById("formActivo").addEventListener("submit", async (e) => {
-        e.preventDefault();
-        if (!state.tauriOnline) return;
-        await tauriInvoke("insert_activo", {
-          activo: {
-            id: 0,
-            nombre: document.getElementById("activoNombre").value.trim(),
-            descripcion: "",
-            tipo: document.getElementById("activoTipo").value,
-            valor_compra: Number(document.getElementById("activoValor").value) || 0,
-            fecha_compra: document.getElementById("activoFecha").value || hoyIso(),
-            estado: "Disponible"
-          }
-        });
-        document.getElementById("formActivo").reset();
-        document.getElementById("activoFecha").value = hoyIso();
-        closeModal("modalActivo");
-        await cargarTodo();
-        showToast("Activo guardado en SQLite");
-      });
-
-      cargarTodo();
+      setGlobalStatus(`Expediente #${instanciaSeleccionadaId} actualizado.`);
+      await cargarInstancias();
     });
+
+    document.getElementById("formEventoInstancia")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!instanciaSeleccionadaId) return;
+      const fileInput = document.getElementById("eventoPdf");
+      const file = fileInput.files?.[0];
+      const pdfBase64 = file ? await leerArchivoBase64(file) : null;
+
+      await tauriInvoke("insert_instancia_evento", {
+        instanciaId: instanciaSeleccionadaId,
+        fecha: document.getElementById("eventoFecha").value,
+        tipo: document.getElementById("eventoTipo").value,
+        resumen: document.getElementById("eventoResumen").value.trim(),
+        pdfBase64,
+        pdfNombre: file ? file.name : null,
+      });
+      document.getElementById("eventoResumen").value = "";
+      fileInput.value = "";
+      setGlobalStatus("Evento añadido al historial.");
+      await refrescarEventosInstancia(instanciaSeleccionadaId);
+    });
+
+    ["filtroOrganismo", "filtroEjercicio", "filtroEstado", "filtroEtiqueta"].forEach((id) => {
+      const handler = () => renderInstancias(filtrarInstanciasLocal(instanciasCache));
+      document.getElementById(id)?.addEventListener("input", handler);
+      document.getElementById(id)?.addEventListener("change", handler);
+    });
+
+    // Informes CSV
+    async function cargarInformesEmitidos() {
+      const tbody = document.querySelector("#tablaInformesEmitidos tbody");
+      try {
+        const items = await tauriInvoke("list_informes_emitidos");
+        tbody.innerHTML = items.length
+          ? items.map((i) => `
+              <tr>
+                <td>${escapeHtml(i.generado_en || "")}</td>
+                <td>${escapeHtml(i.tipo)}</td>
+                <td>${i.ejercicio ?? "-"}</td>
+                <td>${escapeHtml(String(i.formato || "").toUpperCase())}</td>
+                <td><code>${escapeHtml(i.ruta_archivo || "")}</code></td>
+              </tr>
+            `).join("")
+          : `<tr><td colspan="5">Sin informes registrados todavía.</td></tr>`;
+      } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="5">Error: ${escapeHtml(err)}</td></tr>`;
+      }
+    }
+
+    document.getElementById("btnExportarCsv")?.addEventListener("click", async () => {
+      const tipo = document.getElementById("csvTipo").value;
+      const ejRaw = document.getElementById("csvEjercicio").value.trim();
+      const proyRaw = document.getElementById("csvProyectoId").value.trim();
+      const rutaInput = document.getElementById("csvRuta");
+      const estado = document.getElementById("csvEstado");
+
+      let rutaArchivo = rutaInput.value.trim();
+      if (!rutaArchivo && window.__TAURI__?.dialog?.save) {
+        rutaArchivo = await window.__TAURI__.dialog.save({
+          defaultPath: `${tipo}_${ejRaw || "todos"}.csv`,
+          filters: [{ name: "CSV (Excel)", extensions: ["csv"] }],
+        });
+        if (rutaArchivo) rutaInput.value = rutaArchivo;
+      }
+      if (!rutaArchivo) {
+        estado.textContent = "Indica una ruta de destino para el CSV.";
+        return;
+      }
+
+      try {
+        const res = await tauriInvoke("exportar_informe_csv", {
+          tipo,
+          rutaArchivo,
+          ejercicio: ejRaw ? Number(ejRaw) : null,
+          proyectoId: proyRaw ? Number(proyRaw) : null,
+        });
+        estado.textContent = `Exportadas ${res.filas_exportadas} filas en ${res.ruta_archivo}`;
+        await cargarInformesEmitidos();
+      } catch (err) {
+        estado.textContent = `Error al exportar: ${err}`;
+      }
+    });
+
+    document.getElementById("btnRecargarCuotas")?.addEventListener("click", cargarCuotasPendientes);
+    document.getElementById("btnRecargarInstancias")?.addEventListener("click", cargarInstancias);
+
+    // Arranque
+    document.getElementById("fechaPagoCuota").value = new Date().toISOString().slice(0, 10);
+    cargarConfiguracion();
+    cargarCuotasPendientes();
+    cargarInstancias();
+    cargarInformesEmitidos();
   </script>
 </body>
 </html>
