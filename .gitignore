@@ -1,0 +1,27 @@
+# Rust y Tauri
+target/
+**/target/
+**/*.rs.bk
+*.pdb
+
+# Archivos locales de aplicación / datos / backups / PDFs generados
+asociacion.db
+asociacion.db-wal
+asociacion.db-shm
+**/asociacion.db
+**/asociacion.db-wal
+**/asociacion.db-shm
+backups/
+**/backups/
+actas_asamblea/
+**/actas_asamblea/
+instancias_organismos/
+**/instancias_organismos/
+configuracion_asociacion/
+**/configuracion_asociacion/
+
+# Dependencias y temporales de frontend / sistema
+node_modules/
+dist/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,1221 @@
+use crate::*;
+use rusqlite::{params, Connection};
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::PathBuf;
+
+pub struct Database {
+    conn: Connection,
+}
+
+fn clean_opt_string(s: &str) -> Option<String> {
+    let trimmed = s.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
+}
+
+fn clean_opt_option_string(opt: &Option<String>) -> Option<String> {
+    opt.as_ref().and_then(|s| clean_opt_string(s))
+}
+
+impl Database {
+    pub fn new() -> Result<Self, rusqlite::Error> {
+        let conn = Connection::open("asociacion.db")?;
+        let mut db = Database { conn };
+        db.init_schema()?;
+        Ok(db)
+    }
+
+    fn init_schema(&mut self) -> Result<(), rusqlite::Error> {
+        self.conn.execute_batch(SCHEMA)?;
+        let _ = self.conn.execute(
+            "ALTER TABLE socios ADD COLUMN periodicidad_cuota INTEGER NOT NULL DEFAULT 1",
+            params![],
+        );
+        let _ = self.conn.execute(
+            "ALTER TABLE partidas ADD COLUMN proyecto_id INTEGER REFERENCES proyectos(id)",
+            params![],
+        );
+        self.conn.execute(
+            "INSERT OR IGNORE INTO configuracion_asociacion (
+                id, nombre_asociacion, subtitulo_asociacion, icono_tipo,
+                icono_valor, icono_data_url, directorio_actas_pdf, directorio_instancias_pdf
+            ) VALUES (1, ?1, ?2, ?3, ?4, NULL, ?5, ?6)",
+            params![
+                "Gestor Asociación",
+                "Socios, Actas e Instancias",
+                "texto",
+                "GA",
+                "actas_asamblea",
+                "instancias_organismos"
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn crear_backup(&self, ruta_destino: &str) -> Result<(), rusqlite::Error> {
+        let escaped = ruta_destino.replace('\'', "''");
+        let sql = format!("VACUUM INTO '{}'", escaped);
+        self.conn.execute_batch(&sql)?;
+        Ok(())
+    }
+
+    pub fn restaurar_backup(&mut self, ruta_origen: &str) -> Result<(), String> {
+        let _ = self.conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+        std::fs::copy(ruta_origen, "asociacion.db")
+            .map_err(|e| format!("Error al copiar el fichero de backup: {}", e))?;
+        let conn = Connection::open("asociacion.db")
+            .map_err(|e| format!("Error al reabrir la base de datos: {}", e))?;
+        self.conn = conn;
+        self.init_schema()
+            .map_err(|e| format!("Error al verificar el esquema: {}", e))?;
+        Ok(())
+    }
+
+    pub fn desfragmentar_db(&self) -> Result<(), rusqlite::Error> {
+        self.conn.execute_batch("VACUUM; PRAGMA optimize;")?;
+        Ok(())
+    }
+
+    // ============== CONFIGURACIÓN ASOCIACIÓN ==============
+
+    pub fn get_configuracion(&self) -> Result<ConfiguracionAsociacion, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT nombre_asociacion, subtitulo_asociacion, icono_tipo,
+                    icono_valor, icono_data_url, directorio_actas_pdf, directorio_instancias_pdf
+             FROM configuracion_asociacion
+             WHERE id = 1",
+        )?;
+
+        let mut rows = stmt.query(params![])?;
+        if let Some(row) = rows.next()? {
+            Ok(ConfiguracionAsociacion {
+                nombre_asociacion: row
+                    .get::<_, Option<String>>(0)?
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or_else(|| "Gestor Asociación".to_string()),
+                subtitulo_asociacion: row
+                    .get::<_, Option<String>>(1)?
+                    .unwrap_or_default(),
+                icono_tipo: row
+                    .get::<_, Option<String>>(2)?
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or_else(|| "texto".to_string()),
+                icono_valor: row
+                    .get::<_, Option<String>>(3)?
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or_else(|| "GA".to_string()),
+                icono_data_url: row.get(4)?,
+                directorio_actas_pdf: row
+                    .get::<_, Option<String>>(5)?
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or_else(|| "actas_asamblea".to_string()),
+                directorio_instancias_pdf: row
+                    .get::<_, Option<String>>(6)?
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or_else(|| "instancias_organismos".to_string()),
+            })
+        } else {
+            Ok(ConfiguracionAsociacion::default())
+        }
+    }
+
+    pub fn save_configuracion(
+        &self,
+        cfg: &ConfiguracionAsociacion,
+        icono_bytes: Option<&[u8]>,
+        icono_ext: Option<&str>,
+    ) -> Result<ConfiguracionAsociacion, String> {
+        let nombre = clean_opt_string(&cfg.nombre_asociacion)
+            .unwrap_or_else(|| "Gestor Asociación".to_string());
+        let subtitulo = cfg.subtitulo_asociacion.trim().to_string();
+        let dir_actas = clean_opt_string(&cfg.directorio_actas_pdf)
+            .unwrap_or_else(|| "actas_asamblea".to_string());
+        let dir_instancias = clean_opt_string(&cfg.directorio_instancias_pdf)
+            .unwrap_or_else(|| "instancias_organismos".to_string());
+
+        let mut icono_tipo = if cfg.icono_tipo.trim() == "imagen" {
+            "imagen".to_string()
+        } else {
+            "texto".to_string()
+        };
+        let mut icono_valor = clean_opt_string(&cfg.icono_valor)
+            .unwrap_or_else(|| "GA".to_string());
+        let icono_data_url = clean_opt_option_string(&cfg.icono_data_url);
+
+        if let Some(bytes) = icono_bytes {
+            let cfg_dir = PathBuf::from("configuracion_asociacion");
+            fs::create_dir_all(&cfg_dir)
+                .map_err(|e| format!("No se pudo crear el directorio de configuración: {}", e))?;
+            let ext_limpia = icono_ext
+                .unwrap_or("png")
+                .trim()
+                .trim_start_matches('.')
+                .to_lowercase();
+            let ext_final = if ext_limpia.is_empty() {
+                "png".to_string()
+            } else {
+                ext_limpia
+            };
+            let ruta_icono = cfg_dir.join(format!("icono_asociacion.{}", ext_final));
+            fs::write(&ruta_icono, bytes)
+                .map_err(|e| format!("No se pudo guardar el icono en disco: {}", e))?;
+            icono_tipo = "imagen".to_string();
+            icono_valor = ruta_icono.to_string_lossy().to_string();
+        } else if icono_tipo == "imagen" && icono_data_url.is_none() && icono_valor == "GA" {
+            icono_tipo = "texto".to_string();
+        }
+
+        self.conn
+            .execute(
+                "INSERT INTO configuracion_asociacion (
+                    id, nombre_asociacion, subtitulo_asociacion, icono_tipo,
+                    icono_valor, icono_data_url, directorio_actas_pdf, directorio_instancias_pdf
+                ) VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                ON CONFLICT(id) DO UPDATE SET
+                    nombre_asociacion = excluded.nombre_asociacion,
+                    subtitulo_asociacion = excluded.subtitulo_asociacion,
+                    icono_tipo = excluded.icono_tipo,
+                    icono_valor = excluded.icono_valor,
+                    icono_data_url = excluded.icono_data_url,
+                    directorio_actas_pdf = excluded.directorio_actas_pdf,
+                    directorio_instancias_pdf = excluded.directorio_instancias_pdf",
+                params![
+                    nombre,
+                    subtitulo,
+                    icono_tipo,
+                    icono_valor,
+                    icono_data_url,
+                    dir_actas,
+                    dir_instancias
+                ],
+            )
+            .map_err(|e| format!("Error guardando configuración en SQLite: {}", e))?;
+
+        Ok(ConfiguracionAsociacion {
+            nombre_asociacion: nombre,
+            subtitulo_asociacion: subtitulo,
+            icono_tipo,
+            icono_valor,
+            icono_data_url,
+            directorio_actas_pdf: dir_actas,
+            directorio_instancias_pdf: dir_instancias,
+        })
+    }
+
+    pub fn insert_socio(&self, socio: &Socio) -> Result<(), rusqlite::Error> {
+        let periodicidad = if socio.periodicidad_cuota == 2 { 2 } else { 1 };
+        self.conn.execute(
+            "INSERT INTO socios (nombre, apellidos, dni, email, telefono, direccion, fecha_alta, fecha_baja, cuota_mensual, periodicidad_cuota, es_familia, estado)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+            params![
+                socio.nombre.trim(),
+                socio.apellidos.trim(),
+                clean_opt_string(&socio.dni).unwrap_or_default(),
+                clean_opt_string(&socio.email).unwrap_or_default(),
+                clean_opt_string(&socio.telefono).unwrap_or_default(),
+                clean_opt_string(&socio.direccion).unwrap_or_default(),
+                socio.fecha_alta.trim(),
+                clean_opt_option_string(&socio.fecha_baja),
+                socio.cuota_mensual,
+                periodicidad,
+                socio.es_familia,
+                match socio.estado {
+                    SocioEstado::Activo => "Activo",
+                    SocioEstado::Inactivo => "Inactivo",
+                    SocioEstado::Suspension => "Suspension",
+                }
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_socios(&self) -> Result<Vec<Socio>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, nombre, apellidos, dni, email, telefono, direccion, fecha_alta, fecha_baja, cuota_mensual, periodicidad_cuota, es_familia, estado FROM socios ORDER BY apellidos, nombre",
+        )?;
+        let rows = stmt.query_map(params![], |row| {
+            Ok(Socio {
+                id: row.get(0)?,
+                nombre: row.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                apellidos: row.get::<_, Option<String>>(2)?.unwrap_or_default(),
+                dni: row.get::<_, Option<String>>(3)?.unwrap_or_default(),
+                email: row.get::<_, Option<String>>(4)?.unwrap_or_default(),
+                telefono: row.get::<_, Option<String>>(5)?.unwrap_or_default(),
+                direccion: row.get::<_, Option<String>>(6)?.unwrap_or_default(),
+                fecha_alta: row.get::<_, Option<String>>(7)?.unwrap_or_default(),
+                fecha_baja: row.get(8)?,
+                cuota_mensual: row.get(9)?,
+                periodicidad_cuota: row.get::<_, u8>(10).unwrap_or(1),
+                es_familia: row.get(11)?,
+                estado: match row.get::<_, String>(12)?.as_str() {
+                    "Activo" => SocioEstado::Activo,
+                    "Inactivo" => SocioEstado::Inactivo,
+                    _ => SocioEstado::Suspension,
+                },
+            })
+        })?;
+        rows.collect()
+    }
+
+    pub fn insert_familiar(&self, familiar: &Familiar) -> Result<(), rusqlite::Error> {
+        let relacion_limpia = clean_opt_string(&familiar.relacion)
+            .unwrap_or_else(|| "Otro familiar".to_string());
+        self.conn.execute(
+            "INSERT INTO familiares (socio_id, nombre, apellido1, apellido2, relacion, dni, fecha_nacimiento, activo)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                familiar.socio_id,
+                clean_opt_string(&familiar.nombre).unwrap_or_default(),
+                clean_opt_string(&familiar.apellido1).unwrap_or_default(),
+                clean_opt_string(&familiar.apellido2).unwrap_or_default(),
+                relacion_limpia,
+                clean_opt_option_string(&familiar.dni),
+                clean_opt_option_string(&familiar.fecha_nacimiento),
+                familiar.activo
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_familiares(&self, socio_id: i64) -> Result<Vec<Familiar>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, socio_id, nombre, apellido1, apellido2, relacion, dni, fecha_nacimiento, activo FROM familiares WHERE socio_id = ?1 ORDER BY id ASC",
+        )?;
+        let rows = stmt.query_map(params![socio_id], |row| {
+            Ok(Familiar {
+                id: row.get(0)?,
+                socio_id: row.get(1)?,
+                nombre: row.get::<_, Option<String>>(2)?.unwrap_or_default(),
+                apellido1: row.get::<_, Option<String>>(3)?.unwrap_or_default(),
+                apellido2: row.get::<_, Option<String>>(4)?.unwrap_or_default(),
+                relacion: row.get::<_, Option<String>>(5)?.unwrap_or_default(),
+                dni: row.get(6)?,
+                fecha_nacimiento: row.get(7)?,
+                activo: row.get(8)?,
+            })
+        })?;
+        rows.collect()
+    }
+
+    pub fn list_cuotas_pendientes(&self) -> Result<Vec<Cuota>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, socio_id, socio_nombre, importe, mes, año, fecha_pago, estado, referencia_bancaria, forma_pago FROM cuotas WHERE estado = 'Pendiente'",
+        )?;
+        let rows = stmt.query_map(params![], |row| {
+            Ok(Cuota {
+                id: row.get(0)?,
+                socio_id: row.get(1)?,
+                socio_nombre: row.get(2)?,
+                importe: row.get(3)?,
+                mes: row.get(4)?,
+                año: row.get(5)?,
+                fecha_pago: row.get(6)?,
+                estado: match row.get::<_, String>(7)?.as_str() {
+                    "Pagada" => EstadoCuota::Pagada,
+                    "Atrasada" => EstadoCuota::Atrasada,
+                    _ => EstadoCuota::Pendiente,
+                },
+                referencia_bancaria: row.get(8)?,
+                forma_pago: match row.get::<_, String>(9)?.as_str() {
+                    "Efectivo" => FormaPago::Efectivo,
+                    "Bizum" => FormaPago::Bizum,
+                    "Tarjeta" => FormaPago::Tarjeta,
+                    _ => FormaPago::Transferencia,
+                },
+            })
+        })?;
+        rows.collect()
+    }
+
+    pub fn pagar_cuota(&self, cuota_id: i64, fecha_pago: &str) -> Result<(), rusqlite::Error> {
+        self.conn.execute(
+            "UPDATE cuotas SET estado = 'Pagada', fecha_pago = ?2 WHERE id = ?1",
+            params![cuota_id, fecha_pago],
+        )?;
+        Ok(())
+    }
+
+    pub fn insert_partida(&self, partida: &Partida) -> Result<(), rusqlite::Error> {
+        let proyecto_id_limpio = partida.proyecto_id.filter(|&id| id > 0);
+        self.conn.execute(
+            "INSERT INTO partidas (fecha, descripcion, importe, tipo, referencia, proyecto_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                partida.fecha,
+                partida.descripcion,
+                partida.importe,
+                match partida.tipo {
+                    TipoPartida::Ingreso => "Ingreso",
+                    TipoPartida::Gasto => "Gasto",
+                },
+                partida.referencia,
+                proyecto_id_limpio
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_partidas(&self) -> Result<Vec<Partida>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT p.id, p.fecha, p.descripcion, p.importe, p.tipo, p.referencia, p.proyecto_id, pr.nombre
+             FROM partidas p
+             LEFT JOIN proyectos pr ON pr.id = p.proyecto_id
+             ORDER BY p.fecha DESC, p.id DESC",
+        )?;
+        let rows = stmt.query_map(params![], |row| {
+            Ok(Partida {
+                id: row.get(0)?,
+                fecha: row.get(1)?,
+                descripcion: row.get(2)?,
+                importe: row.get(3)?,
+                tipo: match row.get::<_, String>(4)?.as_str() {
+                    "Gasto" => TipoPartida::Gasto,
+                    _ => TipoPartida::Ingreso,
+                },
+                referencia: row.get(5)?,
+                proyecto_id: row.get(6)?,
+                proyecto_nombre: row.get(7)?,
+            })
+        })?;
+        rows.collect()
+    }
+
+    pub fn get_ejecucion_proyectos(&self) -> Result<Vec<EjecucionProyecto>, rusqlite::Error> {
+        let proyectos = self.list_proyectos()?;
+        let partidas = self.list_partidas()?;
+
+        let resultado = proyectos
+            .into_iter()
+            .map(|pr| {
+                let mut ingresos = 0.0;
+                let mut gastos = 0.0;
+                for p in &partidas {
+                    if p.proyecto_id == Some(pr.id) {
+                        match p.tipo {
+                            TipoPartida::Ingreso => ingresos += p.importe,
+                            TipoPartida::Gasto => gastos += p.importe,
+                        }
+                    }
+                }
+                let saldo = ingresos - gastos;
+                let pct = if pr.presupuesto > 0.0 {
+                    (gastos / pr.presupuesto) * 100.0
+                } else {
+                    0.0
+                };
+                EjecucionProyecto {
+                    proyecto_id: pr.id,
+                    proyecto_nombre: pr.nombre,
+                    presupuesto: pr.presupuesto,
+                    ingresos_asociados: ingresos,
+                    gastos_asociados: gastos,
+                    saldo_proyecto: saldo,
+                    porcentaje_presupuesto_ejecutado: pct,
+                }
+            })
+            .collect();
+
+        Ok(resultado)
+    }
+
+    pub fn get_resumen_anual(&self) -> Result<Vec<ResumenAnual>, rusqlite::Error> {
+        let mut mapa: BTreeMap<String, (f64, f64, f64)> = BTreeMap::new();
+
+        let partidas = self.list_partidas()?;
+        for p in partidas {
+            let anio = p.fecha.split('-').next().unwrap_or("2026").trim().to_string();
+            let entry = mapa.entry(anio).or_insert((0.0, 0.0, 0.0));
+            match p.tipo {
+                TipoPartida::Ingreso => entry.0 += p.importe,
+                TipoPartida::Gasto => entry.1 += p.importe,
+            }
+        }
+
+        let mut stmt = self.conn.prepare(
+            "SELECT año, fecha_pago, importe FROM cuotas WHERE estado = 'Pagada'",
+        )?;
+        let cuotas_rows = stmt.query_map(params![], |row| {
+            let anio_cuota: u32 = row.get::<_, u32>(0).unwrap_or(2026);
+            let fecha_pago: Option<String> = row.get(1)?;
+            let importe: f64 = row.get(2)?;
+            let anio_str = fecha_pago
+                .as_deref()
+                .and_then(|f| f.split('-').next())
+                .filter(|s| !s.trim().is_empty())
+                .map(|s| s.trim().to_string())
+                .unwrap_or_else(|| anio_cuota.to_string());
+            Ok((anio_str, importe))
+        })?;
+
+        for row in cuotas_rows {
+            let (anio_str, importe) = row?;
+            let entry = mapa.entry(anio_str).or_insert((0.0, 0.0, 0.0));
+            entry.2 += importe;
+        }
+
+        let mut lista: Vec<ResumenAnual> = mapa
+            .into_iter()
+            .map(|(anio, (ingresos, gastos, cuotas))| ResumenAnual {
+                anio,
+                ingresos_partidas: ingresos,
+                gastos_partidas: gastos,
+                cuotas_cobradas: cuotas,
+                resultado_neto: (ingresos + cuotas) - gastos,
+            })
+            .collect();
+
+        lista.reverse();
+        Ok(lista)
+    }
+
+    pub fn get_balance(&self) -> Result<Balance, rusqlite::Error> {
+        let total_ingresos: f64 = self.conn.query_row(
+            "SELECT COALESCE(SUM(importe), 0) FROM partidas WHERE tipo = 'Ingreso'",
+            params![],
+            |row| row.get(0),
+        )?;
+        let total_gastos: f64 = self.conn.query_row(
+            "SELECT COALESCE(SUM(importe), 0) FROM partidas WHERE tipo = 'Gasto'",
+            params![],
+            |row| row.get(0),
+        )?;
+        let saldo_cuenta: f64 = self.conn.query_row(
+            "SELECT COALESCE(SUM(CASE WHEN tipo = 'Entrada' THEN importe ELSE -importe END), 0) FROM movimientos_bancarios",
+            params![],
+            |row| row.get(0),
+        )?;
+        Ok(Balance {
+            fecha: "2026-12-18".to_string(),
+            activo_total: saldo_cuenta,
+            pasivo_total: 0.0,
+            patrimonio_neto: (total_ingresos - total_gastos) + saldo_cuenta,
+        })
+    }
+
+    pub fn list_movimientos_bancarios(&self) -> Result<Vec<MovimientoBancario>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, fecha, concepto, importe, tipo, cuenta_origen, cuenta_destino FROM movimientos_bancarios ORDER BY fecha DESC, id DESC",
+        )?;
+        let rows = stmt.query_map(params![], |row| {
+            Ok(MovimientoBancario {
+                id: row.get(0)?,
+                fecha: row.get(1)?,
+                concepto: row.get(2)?,
+                importe: row.get(3)?,
+                tipo: match row.get::<_, String>(4)?.as_str() {
+                    "Salida" => TipoMovimiento::Salida,
+                    _ => TipoMovimiento::Entrada,
+                },
+                cuenta_origen: row.get(5)?,
+                cuenta_destino: row.get(6)?,
+            })
+        })?;
+        rows.collect()
+    }
+
+    pub fn importar_movimientos_csv(
+        &self,
+        contenido: &str,
+    ) -> Result<ImportacionMovimientosResumen, rusqlite::Error> {
+        let mut importados = 0usize;
+        for raw_line in contenido.lines() {
+            let line = raw_line.trim();
+            if line.is_empty() || line.to_lowercase().starts_with("fecha") {
+                continue;
+            }
+            let sep = if line.matches(';').count() >= line.matches(',').count() {
+                ';'
+            } else {
+                ','
+            };
+            let cols: Vec<&str> = line.split(sep).map(|s| s.trim()).collect();
+            if cols.len() < 3 {
+                continue;
+            }
+            let importe_val = cols[2]
+                .replace('€', "")
+                .replace(',', ".")
+                .parse::<f64>()
+                .unwrap_or(0.0);
+            let tipo_str = if importe_val < 0.0
+                || cols
+                    .get(3)
+                    .map(|s| s.to_lowercase())
+                    .unwrap_or_default()
+                    .starts_with("sal")
+            {
+                "Salida"
+            } else {
+                "Entrada"
+            };
+            self.conn.execute(
+                "INSERT INTO movimientos_bancarios (fecha, concepto, importe, tipo, cuenta_origen, cuenta_destino) VALUES (?1, ?2, ?3, ?4, NULL, NULL)",
+                params![cols[0], cols[1], importe_val.abs(), tipo_str],
+            )?;
+            importados += 1;
+        }
+        let balance = self.get_balance()?;
+        Ok(ImportacionMovimientosResumen {
+            importados,
+            omitidos: 0,
+            errores: Vec::new(),
+            balance,
+        })
+    }
+
+    pub fn insert_proyecto(&self, proyecto: &Proyecto) -> Result<(), rusqlite::Error> {
+        self.conn.execute(
+            "INSERT INTO proyectos (nombre, descripcion, fecha_inicio, fecha_fin, estado, presupuesto) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![proyecto.nombre, proyecto.descripcion, proyecto.fecha_inicio, proyecto.fecha_fin, "Planeacion", proyecto.presupuesto],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_proyectos(&self) -> Result<Vec<Proyecto>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, nombre, descripcion, fecha_inicio, fecha_fin, estado, presupuesto FROM proyectos ORDER BY fecha_inicio DESC",
+        )?;
+        let rows = stmt.query_map(params![], |row| {
+            Ok(Proyecto {
+                id: row.get(0)?,
+                nombre: row.get(1)?,
+                descripcion: row.get::<_, Option<String>>(2)?.unwrap_or_default(),
+                fecha_inicio: row.get(3)?,
+                fecha_fin: row.get(4)?,
+                estado: match row.get::<_, String>(5)?.as_str() {
+                    "EnCurso" => EstadoProyecto::EnCurso,
+                    "Finalizado" => EstadoProyecto::Finalizado,
+                    "Cancelado" => EstadoProyecto::Cancelado,
+                    _ => EstadoProyecto::Planeacion,
+                },
+                presupuesto: row.get(6)?,
+            })
+        })?;
+        rows.collect()
+    }
+
+    pub fn insert_participante_proyecto(
+        &self,
+        part: &ParticipanteProyecto,
+    ) -> Result<(), rusqlite::Error> {
+        self.conn.execute(
+            "INSERT INTO participantes_proyecto (proyecto_id, persona_id, nombre, es_socio, rol, aportacion) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![part.proyecto_id, part.persona_id, part.nombre, part.es_socio, part.rol, part.aportacion],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_participantes_proyecto(
+        &self,
+        proyecto_id: i64,
+    ) -> Result<Vec<ParticipanteProyecto>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, proyecto_id, persona_id, nombre, es_socio, rol, aportacion FROM participantes_proyecto WHERE proyecto_id = ?1",
+        )?;
+        let rows = stmt.query_map(params![proyecto_id], |row| {
+            Ok(ParticipanteProyecto {
+                id: row.get(0)?,
+                proyecto_id: row.get(1)?,
+                persona_id: row.get(2)?,
+                nombre: row.get(3)?,
+                es_socio: row.get(4)?,
+                rol: row.get::<_, Option<String>>(5)?.unwrap_or_default(),
+                aportacion: row.get(6)?,
+            })
+        })?;
+        rows.collect()
+    }
+
+    pub fn insert_activo(&self, activo: &Activo) -> Result<(), rusqlite::Error> {
+        self.conn.execute(
+            "INSERT INTO activos (nombre, descripcion, tipo, valor_compra, fecha_compra, estado) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                activo.nombre,
+                activo.descripcion,
+                match activo.tipo {
+                    TipoActivo::Material => "Material",
+                    TipoActivo::Inmueble => "Inmueble",
+                    TipoActivo::Equipo => "Equipo",
+                    TipoActivo::Vehiculo => "Vehiculo",
+                    TipoActivo::Otro => "Otro",
+                },
+                activo.valor_compra,
+                activo.fecha_compra,
+                activo.estado
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_activos(&self) -> Result<Vec<Activo>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, nombre, descripcion, tipo, valor_compra, fecha_compra, estado FROM activos ORDER BY fecha_compra DESC",
+        )?;
+        let rows = stmt.query_map(params![], |row| {
+            Ok(Activo {
+                id: row.get(0)?,
+                nombre: row.get(1)?,
+                descripcion: row.get::<_, Option<String>>(2)?.unwrap_or_default(),
+                tipo: match row.get::<_, String>(3)?.as_str() {
+                    "Inmueble" => TipoActivo::Inmueble,
+                    "Equipo" => TipoActivo::Equipo,
+                    "Vehiculo" => TipoActivo::Vehiculo,
+                    "Otro" => TipoActivo::Otro,
+                    _ => TipoActivo::Material,
+                },
+                valor_compra: row.get(4)?,
+                fecha_compra: row.get(5)?,
+                estado: row.get(6)?,
+            })
+        })?;
+        rows.collect()
+    }
+
+    pub fn insert_prestamo(&self, prestamo: &PrestamoActivo) -> Result<(), rusqlite::Error> {
+        self.conn.execute(
+            "INSERT INTO prestamos (activo_id, activo_nombre, prestatario_id, prestatario_nombre, fecha_prestamo, fecha_devolucion, estado, notas) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![prestamo.activo_id, prestamo.activo_nombre, prestamo.prestatario_id, prestamo.prestatario_nombre, prestamo.fecha_prestamo, prestamo.fecha_devolucion, "Activo", prestamo.notas],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_prestamos(&self) -> Result<Vec<PrestamoActivo>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, activo_id, activo_nombre, prestatario_id, prestatario_nombre, fecha_prestamo, fecha_devolucion, estado, notas FROM prestamos ORDER BY fecha_prestamo DESC",
+        )?;
+        let rows = stmt.query_map(params![], |row| {
+            Ok(PrestamoActivo {
+                id: row.get(0)?,
+                activo_id: row.get(1)?,
+                activo_nombre: row.get(2)?,
+                prestatario_id: row.get(3)?,
+                prestatario_nombre: row.get(4)?,
+                fecha_prestamo: row.get(5)?,
+                fecha_devolucion: row.get(6)?,
+                estado: match row.get::<_, String>(7)?.as_str() {
+                    "Devuelto" => EstadoPrestamo::Devuelto,
+                    "Perdido" => EstadoPrestamo::Perdido,
+                    _ => EstadoPrestamo::Activo,
+                },
+                notas: row.get(8)?,
+            })
+        })?;
+        rows.collect()
+    }
+
+    pub fn devolver_activo(
+        &self,
+        prestamo_id: i64,
+        fecha_devolucion: &str,
+    ) -> Result<(), rusqlite::Error> {
+        self.conn.execute(
+            "UPDATE prestamos SET fecha_devolucion = ?1, estado = 'Devuelto' WHERE id = ?2",
+            params![fecha_devolucion, prestamo_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn guardar_pdf_en_directorio_con_defecto(
+        &self,
+        directorio_ref: &str,
+        default_dir: &str,
+        pdf_nombre: &str,
+        pdf_bytes: &[u8],
+    ) -> Result<String, String> {
+        let dir_limpio = directorio_ref.trim();
+        let base_dir = if dir_limpio.is_empty() {
+            PathBuf::from(default_dir)
+        } else {
+            PathBuf::from(dir_limpio)
+        };
+
+        fs::create_dir_all(&base_dir)
+            .map_err(|e| format!("No se pudo crear el directorio '{}': {}", base_dir.display(), e))?;
+
+        let nombre_limpio: String = pdf_nombre
+            .trim()
+            .chars()
+            .map(|c| match c {
+                '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => '_',
+                other => other,
+            })
+            .collect();
+        let nombre_final = if nombre_limpio.is_empty() {
+            "documento.pdf".to_string()
+        } else if nombre_limpio.to_lowercase().ends_with(".pdf") {
+            nombre_limpio
+        } else {
+            format!("{}.pdf", nombre_limpio)
+        };
+
+        let destino = base_dir.join(&nombre_final);
+        fs::write(&destino, pdf_bytes)
+            .map_err(|e| format!("No se pudo guardar el PDF en '{}': {}", destino.display(), e))?;
+
+        Ok(destino.to_string_lossy().to_string())
+    }
+
+    pub fn insert_instancia(
+        &self,
+        instancia: &InstanciaOrganismo,
+        pdf_bytes: Option<&[u8]>,
+    ) -> Result<InstanciaOrganismo, String> {
+        let cfg_dir = self
+            .get_configuracion()
+            .map(|c| c.directorio_instancias_pdf)
+            .unwrap_or_else(|_| "instancias_organismos".to_string());
+        let dir_ref = if instancia.directorio_ref.trim().is_empty() {
+            cfg_dir
+        } else {
+            instancia.directorio_ref.trim().to_string()
+        };
+
+        let mut pdf_nombre_guardado = clean_opt_option_string(&instancia.pdf_nombre);
+        let mut pdf_ruta_guardada = clean_opt_option_string(&instancia.pdf_ruta);
+
+        if let Some(bytes) = pdf_bytes {
+            let nombre_base = pdf_nombre_guardado
+                .clone()
+                .unwrap_or_else(|| "instancia.pdf".to_string());
+            let ruta_fisica = self.guardar_pdf_en_directorio_con_defecto(
+                &dir_ref,
+                "instancias_organismos",
+                &nombre_base,
+                bytes,
+            )?;
+            let nombre_archivo = std::path::Path::new(&ruta_fisica)
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or(nombre_base);
+            pdf_nombre_guardado = Some(nombre_archivo);
+            pdf_ruta_guardada = Some(ruta_fisica);
+        }
+
+        let plazo_dias = if instancia.plazo_dias > 0 {
+            instancia.plazo_dias
+        } else {
+            30
+        };
+        let dias_aviso = if instancia.dias_aviso >= 0 {
+            instancia.dias_aviso
+        } else {
+            5
+        };
+
+        self.conn
+            .execute(
+                "INSERT INTO instancias (
+                    organismo, fecha_envio, asunto, descripcion,
+                    es_transparencia, plazo_dias, dias_aviso, fecha_limite_transparencia,
+                    directorio_ref, pdf_nombre, pdf_ruta
+                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                params![
+                    instancia.organismo.trim(),
+                    instancia.fecha_envio.trim(),
+                    instancia.asunto.trim(),
+                    instancia.descripcion.trim(),
+                    instancia.es_transparencia,
+                    plazo_dias,
+                    dias_aviso,
+                    clean_opt_option_string(&instancia.fecha_limite_transparencia),
+                    dir_ref,
+                    pdf_nombre_guardado,
+                    pdf_ruta_guardada,
+                ],
+            )
+            .map_err(|e| format!("Error guardando instancia en SQLite: {}", e))?;
+
+        let id = self.conn.last_insert_rowid();
+        Ok(InstanciaOrganismo {
+            id,
+            organismo: instancia.organismo.trim().to_string(),
+            fecha_envio: instancia.fecha_envio.trim().to_string(),
+            asunto: instancia.asunto.trim().to_string(),
+            descripcion: instancia.descripcion.trim().to_string(),
+            es_transparencia: instancia.es_transparencia,
+            plazo_dias,
+            dias_aviso,
+            fecha_limite_transparencia: clean_opt_option_string(&instancia.fecha_limite_transparencia),
+            directorio_ref: dir_ref,
+            pdf_nombre: pdf_nombre_guardado,
+            pdf_ruta: pdf_ruta_guardada,
+        })
+    }
+
+    pub fn list_instancias(&self) -> Result<Vec<InstanciaOrganismo>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, organismo, fecha_envio, asunto, descripcion,
+                    es_transparencia, plazo_dias, dias_aviso, fecha_limite_transparencia,
+                    directorio_ref, pdf_nombre, pdf_ruta
+             FROM instancias
+             ORDER BY fecha_envio DESC, id DESC",
+        )?;
+
+        let rows = stmt.query_map(params![], |row| {
+            Ok(InstanciaOrganismo {
+                id: row.get(0)?,
+                organismo: row.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                fecha_envio: row.get::<_, Option<String>>(2)?.unwrap_or_default(),
+                asunto: row.get::<_, Option<String>>(3)?.unwrap_or_default(),
+                descripcion: row.get::<_, Option<String>>(4)?.unwrap_or_default(),
+                es_transparencia: row.get(5)?,
+                plazo_dias: row.get::<_, i32>(6).unwrap_or(30),
+                dias_aviso: row.get::<_, i32>(7).unwrap_or(5),
+                fecha_limite_transparencia: row.get(8)?,
+                directorio_ref: row
+                    .get::<_, Option<String>>(9)?
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or_else(|| "instancias_organismos".to_string()),
+                pdf_nombre: row.get(10)?,
+                pdf_ruta: row.get(11)?,
+            })
+        })?;
+
+        rows.collect()
+    }
+
+    pub fn delete_instancia(&self, instancia_id: i64) -> Result<(), rusqlite::Error> {
+        self.conn.execute(
+            "DELETE FROM instancias WHERE id = ?1",
+            params![instancia_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn insert_acta(
+        &self,
+        acta: &Acta,
+        pdf_bytes: Option<&[u8]>,
+    ) -> Result<Acta, String> {
+        let cfg_dir = self
+            .get_configuracion()
+            .map(|c| c.directorio_actas_pdf)
+            .unwrap_or_else(|_| "actas_asamblea".to_string());
+        let dir_ref = if acta.directorio_ref.trim().is_empty() {
+            cfg_dir
+        } else {
+            acta.directorio_ref.trim().to_string()
+        };
+
+        let mut pdf_nombre_guardado = clean_opt_option_string(&acta.pdf_nombre);
+        let mut pdf_ruta_guardada = clean_opt_option_string(&acta.pdf_ruta);
+
+        if let Some(bytes) = pdf_bytes {
+            let nombre_base = pdf_nombre_guardado
+                .clone()
+                .unwrap_or_else(|| "acta.pdf".to_string());
+            let ruta_fisica = self.guardar_pdf_en_directorio_con_defecto(
+                &dir_ref,
+                "actas_asamblea",
+                &nombre_base,
+                bytes,
+            )?;
+            let nombre_archivo = std::path::Path::new(&ruta_fisica)
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or(nombre_base);
+            pdf_nombre_guardado = Some(nombre_archivo);
+            pdf_ruta_guardada = Some(ruta_fisica);
+        }
+
+        let tipo_limpio = clean_opt_string(&acta.tipo)
+            .unwrap_or_else(|| "Asamblea General".to_string());
+
+        self.conn
+            .execute(
+                "INSERT INTO actas (
+                    titulo, tipo, fecha, asistentes, acuerdos,
+                    directorio_ref, pdf_nombre, pdf_ruta
+                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![
+                    acta.titulo.trim(),
+                    tipo_limpio,
+                    acta.fecha.trim(),
+                    acta.asistentes.trim(),
+                    acta.acuerdos.trim(),
+                    dir_ref,
+                    pdf_nombre_guardado,
+                    pdf_ruta_guardada,
+                ],
+            )
+            .map_err(|e| format!("Error guardando acta en SQLite: {}", e))?;
+
+        let id = self.conn.last_insert_rowid();
+        Ok(Acta {
+            id,
+            titulo: acta.titulo.trim().to_string(),
+            tipo: tipo_limpio,
+            fecha: acta.fecha.trim().to_string(),
+            asistentes: acta.asistentes.trim().to_string(),
+            acuerdos: acta.acuerdos.trim().to_string(),
+            directorio_ref: dir_ref,
+            pdf_nombre: pdf_nombre_guardado,
+            pdf_ruta: pdf_ruta_guardada,
+        })
+    }
+
+    pub fn list_actas(&self) -> Result<Vec<Acta>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, titulo, tipo, fecha, asistentes, acuerdos,
+                    directorio_ref, pdf_nombre, pdf_ruta
+             FROM actas
+             ORDER BY fecha DESC, id DESC",
+        )?;
+
+        let rows = stmt.query_map(params![], |row| {
+            Ok(Acta {
+                id: row.get(0)?,
+                titulo: row.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                tipo: row
+                    .get::<_, Option<String>>(2)?
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or_else(|| "Asamblea General".to_string()),
+                fecha: row.get::<_, Option<String>>(3)?.unwrap_or_default(),
+                asistentes: row.get::<_, Option<String>>(4)?.unwrap_or_default(),
+                acuerdos: row.get::<_, Option<String>>(5)?.unwrap_or_default(),
+                directorio_ref: row
+                    .get::<_, Option<String>>(6)?
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or_else(|| "actas_asamblea".to_string()),
+                pdf_nombre: row.get(7)?,
+                pdf_ruta: row.get(8)?,
+            })
+        })?;
+
+        rows.collect()
+    }
+
+    pub fn delete_acta(&self, acta_id: i64) -> Result<(), rusqlite::Error> {
+        self.conn.execute(
+            "DELETE FROM actas WHERE id = ?1",
+            params![acta_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn insert_comunicado(&self, comunicado: &Comunicado) -> Result<Comunicado, rusqlite::Error> {
+        let canal_limpio = clean_opt_string(&comunicado.canal)
+            .unwrap_or_else(|| "Correo electrónico".to_string());
+        let acta_titulo_limpio = clean_opt_option_string(&comunicado.acta_titulo);
+
+        self.conn.execute(
+            "INSERT INTO comunicados (
+                asunto, fecha, canal, acta_id, acta_titulo, mensaje
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                comunicado.asunto.trim(),
+                comunicado.fecha.trim(),
+                canal_limpio,
+                comunicado.acta_id,
+                acta_titulo_limpio,
+                comunicado.mensaje.trim(),
+            ],
+        )?;
+
+        let id = self.conn.last_insert_rowid();
+        Ok(Comunicado {
+            id,
+            asunto: comunicado.asunto.trim().to_string(),
+            fecha: comunicado.fecha.trim().to_string(),
+            canal: canal_limpio,
+            acta_id: comunicado.acta_id,
+            acta_titulo: acta_titulo_limpio,
+            mensaje: comunicado.mensaje.trim().to_string(),
+        })
+    }
+
+    pub fn list_comunicados(&self) -> Result<Vec<Comunicado>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, asunto, fecha, canal, acta_id, acta_titulo, mensaje
+             FROM comunicados
+             ORDER BY fecha DESC, id DESC",
+        )?;
+
+        let rows = stmt.query_map(params![], |row| {
+            Ok(Comunicado {
+                id: row.get(0)?,
+                asunto: row.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                fecha: row.get::<_, Option<String>>(2)?.unwrap_or_default(),
+                canal: row
+                    .get::<_, Option<String>>(3)?
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or_else(|| "Correo electrónico".to_string()),
+                acta_id: row.get(4)?,
+                acta_titulo: row.get(5)?,
+                mensaje: row.get::<_, Option<String>>(6)?.unwrap_or_default(),
+            })
+        })?;
+
+        rows.collect()
+    }
+
+    pub fn delete_comunicado(&self, comunicado_id: i64) -> Result<(), rusqlite::Error> {
+        self.conn.execute(
+            "DELETE FROM comunicados WHERE id = ?1",
+            params![comunicado_id],
+        )?;
+        Ok(())
+    }
+}
+
+const SCHEMA: &str = r#"
+CREATE TABLE IF NOT EXISTS configuracion_asociacion (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    nombre_asociacion TEXT NOT NULL DEFAULT 'Gestor Asociación',
+    subtitulo_asociacion TEXT NOT NULL DEFAULT 'Socios, Actas e Instancias',
+    icono_tipo TEXT NOT NULL DEFAULT 'texto',
+    icono_valor TEXT NOT NULL DEFAULT 'GA',
+    icono_data_url TEXT,
+    directorio_actas_pdf TEXT NOT NULL DEFAULT 'actas_asamblea',
+    directorio_instancias_pdf TEXT NOT NULL DEFAULT 'instancias_organismos'
+);
+
+CREATE TABLE IF NOT EXISTS socios (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    nombre TEXT NOT NULL DEFAULT '',
+    apellidos TEXT NOT NULL DEFAULT '',
+    dni TEXT DEFAULT '',
+    email TEXT,
+    telefono TEXT,
+    direccion TEXT,
+    fecha_alta TEXT NOT NULL,
+    fecha_baja TEXT,
+    cuota_mensual REAL NOT NULL,
+    periodicidad_cuota INTEGER NOT NULL DEFAULT 1,
+    es_familia INTEGER NOT NULL DEFAULT 1,
+    estado TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS familiares (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    socio_id INTEGER NOT NULL,
+    nombre TEXT NOT NULL DEFAULT '',
+    apellido1 TEXT NOT NULL DEFAULT '',
+    apellido2 TEXT,
+    relacion TEXT NOT NULL DEFAULT 'Otro familiar',
+    dni TEXT,
+    fecha_nacimiento TEXT,
+    activo INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (socio_id) REFERENCES socios(id)
+);
+
+CREATE TABLE IF NOT EXISTS cuotas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    socio_id INTEGER NOT NULL,
+    socio_nombre TEXT NOT NULL,
+    importe REAL NOT NULL,
+    mes INTEGER NOT NULL,
+    año INTEGER NOT NULL,
+    fecha_pago TEXT,
+    estado TEXT NOT NULL,
+    referencia_bancaria TEXT,
+    forma_pago TEXT,
+    FOREIGN KEY (socio_id) REFERENCES socios(id)
+);
+
+CREATE TABLE IF NOT EXISTS movimientos_bancarios (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    fecha TEXT NOT NULL,
+    concepto TEXT NOT NULL,
+    importe REAL NOT NULL,
+    tipo TEXT NOT NULL,
+    cuenta_origen TEXT,
+    cuenta_destino TEXT
+);
+
+CREATE TABLE IF NOT EXISTS partidas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    fecha TEXT NOT NULL,
+    descripcion TEXT NOT NULL,
+    importe REAL NOT NULL,
+    tipo TEXT NOT NULL,
+    referencia TEXT,
+    proyecto_id INTEGER,
+    FOREIGN KEY (proyecto_id) REFERENCES proyectos(id)
+);
+
+CREATE TABLE IF NOT EXISTS proyectos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    nombre TEXT NOT NULL,
+    descripcion TEXT,
+    fecha_inicio TEXT NOT NULL,
+    fecha_fin TEXT,
+    estado TEXT NOT NULL,
+    presupuesto REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS participantes_proyecto (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    proyecto_id INTEGER NOT NULL,
+    persona_id INTEGER NOT NULL,
+    nombre TEXT NOT NULL,
+    es_socio INTEGER NOT NULL,
+    rol TEXT,
+    aportacion REAL DEFAULT 0,
+    FOREIGN KEY (proyecto_id) REFERENCES proyectos(id)
+);
+
+CREATE TABLE IF NOT EXISTS activos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    nombre TEXT NOT NULL,
+    descripcion TEXT,
+    tipo TEXT NOT NULL,
+    valor_compra REAL NOT NULL,
+    fecha_compra TEXT NOT NULL,
+    estado TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS prestamos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    activo_id INTEGER NOT NULL,
+    activo_nombre TEXT NOT NULL,
+    prestatario_id INTEGER NOT NULL,
+    prestatario_nombre TEXT NOT NULL,
+    fecha_prestamo TEXT NOT NULL,
+    fecha_devolucion TEXT,
+    estado TEXT NOT NULL,
+    notas TEXT,
+    FOREIGN KEY (activo_id) REFERENCES activos(id)
+);
+
+CREATE TABLE IF NOT EXISTS instancias (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    organismo TEXT NOT NULL,
+    fecha_envio TEXT NOT NULL,
+    asunto TEXT NOT NULL,
+    descripcion TEXT NOT NULL DEFAULT '',
+    es_transparencia INTEGER NOT NULL DEFAULT 0,
+    plazo_dias INTEGER NOT NULL DEFAULT 30,
+    dias_aviso INTEGER NOT NULL DEFAULT 5,
+    fecha_limite_transparencia TEXT,
+    directorio_ref TEXT NOT NULL DEFAULT 'instancias_organismos',
+    pdf_nombre TEXT,
+    pdf_ruta TEXT
+);
+
+CREATE TABLE IF NOT EXISTS actas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    titulo TEXT NOT NULL,
+    tipo TEXT NOT NULL DEFAULT 'Asamblea General',
+    fecha TEXT NOT NULL,
+    asistentes TEXT NOT NULL DEFAULT '',
+    acuerdos TEXT NOT NULL DEFAULT '',
+    directorio_ref TEXT NOT NULL DEFAULT 'actas_asamblea',
+    pdf_nombre TEXT,
+    pdf_ruta TEXT
+);
+
+CREATE TABLE IF NOT EXISTS comunicados (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    asunto TEXT NOT NULL,
+    fecha TEXT NOT NULL,
+    canal TEXT NOT NULL DEFAULT 'Correo electrónico',
+    acta_id INTEGER,
+    acta_titulo TEXT,
+    mensaje TEXT NOT NULL DEFAULT '',
+    FOREIGN KEY (acta_id) REFERENCES actas(id)
+);
+"#;

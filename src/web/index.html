@@ -1,0 +1,1546 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gestión de Asociación — Panel Tauri</title>
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --surface: #ffffff;
+      --surface-alt: #f8fafc;
+      --text: #0f172a;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --primary-soft: #eff6ff;
+      --success: #16a34a;
+      --success-soft: #f0fdf4;
+      --warning: #d97706;
+      --warning-soft: #fffbeb;
+      --danger: #dc2626;
+      --danger-soft: #fef2f2;
+      --radius: 12px;
+      --shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+      min-height: 100vh;
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: 250px 1fr;
+      min-height: 100vh;
+    }
+
+    aside {
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      padding: 20px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 0 8px;
+    }
+
+    .brand-badge {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      background: var(--primary);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+      font-size: 16px;
+    }
+
+    .brand h1 { font-size: 15px; font-weight: 700; }
+    .brand p { font-size: 12px; color: var(--muted); }
+
+    nav { display: flex; flex-direction: column; gap: 4px; }
+
+    .nav-btn {
+      width: 100%;
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      padding: 10px 12px;
+      border-radius: 9px;
+      font-size: 14px;
+      font-weight: 500;
+      text-align: left;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      transition: background 0.15s, color 0.15s;
+    }
+
+    .nav-btn:hover { background: var(--surface-alt); color: var(--text); }
+    .nav-btn.active { background: var(--primary-soft); color: var(--primary); font-weight: 600; }
+
+    .sidebar-footer {
+      margin-top: auto;
+      padding: 12px;
+      border-radius: 10px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .main-wrap { display: flex; flex-direction: column; min-width: 0; }
+
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 16px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    header h2 { font-size: 20px; font-weight: 700; }
+    header .sub { font-size: 13px; color: var(--muted); }
+
+    .header-actions { display: flex; align-items: center; gap: 10px; }
+
+    main { padding: 24px; max-width: 1320px; width: 100%; margin: 0 auto; }
+
+    .section { display: none; }
+    .section.active { display: block; }
+
+    .grid-kpis {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 16px;
+      margin-bottom: 20px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+      box-shadow: var(--shadow);
+    }
+
+    .kpi-label { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .kpi-value { font-size: 24px; font-weight: 700; margin-top: 6px; }
+    .kpi-note { font-size: 12px; color: var(--muted); margin-top: 6px; }
+
+    .summary-strip {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .summary-box {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+
+    .summary-box span { display: block; font-size: 12px; color: var(--muted); }
+    .summary-box strong { font-size: 18px; margin-top: 2px; display: block; }
+
+    .toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+    }
+
+    .filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+
+    input, select, textarea {
+      font-family: inherit;
+      font-size: 14px;
+      padding: 8px 11px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+    }
+
+    input:focus, select:focus, textarea:focus {
+      outline: 2px solid rgba(37, 99, 235, 0.25);
+      border-color: var(--primary);
+    }
+
+    .btn {
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 8px 14px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: background 0.15s;
+    }
+
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .btn-secondary { background: var(--surface); color: var(--text); border-color: var(--border); }
+    .btn-secondary:hover { background: var(--surface-alt); }
+    .btn-success { background: var(--success-soft); color: var(--success); border-color: #bbf7d0; }
+    .btn-success:hover { background: #dcfce7; }
+
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { padding: 11px 12px; text-align: left; border-bottom: 1px solid var(--border); }
+    th { font-size: 12px; color: var(--muted); font-weight: 600; background: var(--surface-alt); }
+
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .badge-ok { background: var(--success-soft); color: var(--success); }
+    .badge-warn { background: var(--warning-soft); color: var(--warning); }
+    .badge-bad { background: var(--danger-soft); color: var(--danger); }
+    .badge-neutral { background: var(--surface-alt); color: var(--muted); border: 1px solid var(--border); }
+
+    .two-col {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+      gap: 18px;
+    }
+
+    .projects-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+      gap: 16px;
+    }
+
+    .project-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .project-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+    .project-meta { font-size: 13px; color: var(--muted); }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.45);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 50;
+    }
+
+    .modal-backdrop.open { display: flex; }
+
+    .modal {
+      background: var(--surface);
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      max-width: 540px;
+      width: 100%;
+      max-height: 90vh;
+      overflow-y: auto;
+      padding: 20px;
+      box-shadow: 0 20px 25px -5px rgba(15, 23, 42, 0.15);
+    }
+
+    .modal-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 14px;
+    }
+
+    .form-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    .form-field { display: flex; flex-direction: column; gap: 5px; }
+    .form-field.full { grid-column: 1 / -1; }
+    .form-field label { font-size: 12px; font-weight: 600; color: var(--muted); }
+
+    .check-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding-top: 6px;
+      font-size: 14px;
+      font-weight: 500;
+    }
+
+    .modal-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      margin-top: 16px;
+    }
+
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      background: var(--text);
+      color: #fff;
+      padding: 10px 16px;
+      border-radius: 10px;
+      font-size: 13px;
+      opacity: 0;
+      transform: translateY(10px);
+      transition: opacity 0.2s, transform 0.2s;
+      z-index: 100;
+      pointer-events: none;
+    }
+
+    .toast.show { opacity: 1; transform: translateY(0); }
+
+    @media (max-width: 860px) {
+      .layout { grid-template-columns: 1fr; }
+      aside { border-right: 0; border-bottom: 1px solid var(--border); gap: 12px; }
+      nav { flex-direction: row; overflow-x: auto; padding-bottom: 4px; }
+      .nav-btn { width: auto; white-space: nowrap; }
+      .sidebar-footer { display: none; }
+      .form-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <aside>
+      <div class="brand">
+        <div class="brand-badge">GA</div>
+        <div>
+          <h1>Gestión de Asociación</h1>
+          <p>Escritorio Tauri + SQLite</p>
+        </div>
+      </div>
+
+      <nav>
+        <button class="nav-btn active" data-section="resumen">Resumen</button>
+        <button class="nav-btn" data-section="socios">Socios y Familiares</button>
+        <button class="nav-btn" data-section="cuotas">Cuotas Pendientes</button>
+        <button class="nav-btn" data-section="contabilidad">Contabilidad</button>
+        <button class="nav-btn" data-section="proyectos">Proyectos</button>
+        <button class="nav-btn" data-section="activos">Activos y Préstamos</button>
+      </nav>
+
+      <div class="sidebar-footer" id="tauriStatus">
+        Estado Tauri: comprobando...
+      </div>
+    </aside>
+
+    <div class="main-wrap">
+      <header>
+        <div>
+          <h2 id="pageTitle">Resumen</h2>
+          <p class="sub" id="pageSubtitle">Vista general de socios, familias, cuotas y contabilidad</p>
+        </div>
+        <div class="header-actions">
+          <button class="btn btn-secondary" id="btnRecargar">Actualizar datos</button>
+          <button class="btn btn-primary" id="btnNuevoSocio">+ Nuevo Socio</button>
+        </div>
+      </header>
+
+      <main>
+        <!-- RESUMEN -->
+        <section id="sec-resumen" class="section active">
+          <div class="grid-kpis">
+            <div class="card">
+              <div class="kpi-label">Total Miembros (Socios + Familiares)</div>
+              <div class="kpi-value" id="kpiTotalMiembros">0</div>
+              <div class="kpi-note" id="kpiDesgloseMiembros">0 socios titulares + 0 familiares</div>
+            </div>
+            <div class="card">
+              <div class="kpi-label">Cuotas Pendientes</div>
+              <div class="kpi-value" id="kpiCuotasPendientes">0,00 €</div>
+              <div class="kpi-note" id="kpiCuotasCount">0 recibos pendientes</div>
+            </div>
+            <div class="card">
+              <div class="kpi-label">Patrimonio Neto</div>
+              <div class="kpi-value" id="kpiPatrimonio">0,00 €</div>
+              <div class="kpi-note" id="kpiSaldoCuenta">Saldo en cuenta: 0,00 €</div>
+            </div>
+            <div class="card">
+              <div class="kpi-label">Valor en Activos</div>
+              <div class="kpi-value" id="kpiValorActivos">0,00 €</div>
+              <div class="kpi-note" id="kpiPrestamosActivos">0 préstamos activos</div>
+            </div>
+          </div>
+
+          <div class="two-col">
+            <div class="card">
+              <div class="toolbar">
+                <h3>Últimas Partidas Contables</h3>
+                <button class="btn btn-secondary" data-jump="contabilidad">Ver todo</button>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Fecha</th>
+                      <th>Concepto</th>
+                      <th>Tipo</th>
+                      <th>Importe</th>
+                    </tr>
+                  </thead>
+                  <tbody id="resumenPartidasBody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="toolbar">
+                <h3>Cuotas Pendientes Recientes</h3>
+                <button class="btn btn-secondary" data-jump="cuotas">Gestionar</button>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Socio</th>
+                      <th>Periodo</th>
+                      <th>Importe</th>
+                      <th>Acción</th>
+                    </tr>
+                  </thead>
+                  <tbody id="resumenCuotasBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- SOCIOS Y FAMILIARES -->
+        <section id="sec-socios" class="section">
+          <div class="summary-strip">
+            <div class="summary-box">
+              <span>Socios titulares</span>
+              <strong id="sumSociosTitulares">0</strong>
+            </div>
+            <div class="summary-box">
+              <span>Miembros familiares</span>
+              <strong id="sumFamiliares">0</strong>
+            </div>
+            <div class="summary-box">
+              <span>Total personas en la asociación</span>
+              <strong id="sumTotalPersonas">0</strong>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="toolbar">
+              <div class="filters">
+                <input type="search" id="buscarSocio" placeholder="Buscar por nombre, apellidos o DNI..." />
+                <select id="filtroEstadoSocio">
+                  <option value="todos">Todos los estados</option>
+                  <option value="Activo">Activo</option>
+                  <option value="Inactivo">Inactivo</option>
+                  <option value="Suspension">Suspensión</option>
+                </select>
+              </div>
+              <button class="btn btn-primary" id="btnAbrirModalSocio">+ Añadir Socio</button>
+            </div>
+
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>Nombre y Apellidos</th>
+                    <th>DNI</th>
+                    <th>Unidad Familiar (Total)</th>
+                    <th>Cuota y Frecuencia</th>
+                    <th>Estado</th>
+                    <th>Familiares</th>
+                  </tr>
+                </thead>
+                <tbody id="sociosTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- CUOTAS -->
+        <section id="sec-cuotas" class="section">
+          <div class="card">
+            <div class="toolbar">
+              <h3>Cuotas Pendientes de Cobro</h3>
+              <span class="badge badge-warn" id="badgeTotalCuotas">Total: 0,00 €</span>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>Socio</th>
+                    <th>Mes / Año</th>
+                    <th>Forma de Pago</th>
+                    <th>Importe</th>
+                    <th>Estado</th>
+                    <th>Acción</th>
+                  </tr>
+                </thead>
+                <tbody id="cuotasTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- CONTABILIDAD -->
+        <section id="sec-contabilidad" class="section">
+          <div class="grid-kpis">
+            <div class="card">
+              <div class="kpi-label">Saldo en Cuenta (Activo)</div>
+              <div class="kpi-value" id="balActivo">0,00 €</div>
+            </div>
+            <div class="card">
+              <div class="kpi-label">Pasivo Total</div>
+              <div class="kpi-value" id="balPasivo">0,00 €</div>
+            </div>
+            <div class="card">
+              <div class="kpi-label">Patrimonio Neto</div>
+              <div class="kpi-value" id="balPatrimonio">0,00 €</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="toolbar">
+              <h3>Libro de Partidas (Ingresos y Gastos)</h3>
+              <button class="btn btn-primary" id="btnAbrirModalPartida">+ Nueva Partida</button>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Fecha</th>
+                    <th>Descripción</th>
+                    <th>Referencia</th>
+                    <th>Tipo</th>
+                    <th>Importe</th>
+                  </tr>
+                </thead>
+                <tbody id="partidasTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- PROYECTOS -->
+        <section id="sec-proyectos" class="section">
+          <div class="toolbar">
+            <h3>Proyectos de la Asociación</h3>
+            <button class="btn btn-primary" id="btnAbrirModalProyecto">+ Nuevo Proyecto</button>
+          </div>
+          <div class="projects-grid" id="proyectosGrid"></div>
+        </section>
+
+        <!-- ACTIVOS Y PRÉSTAMOS -->
+        <section id="sec-activos" class="section">
+          <div class="two-col">
+            <div class="card">
+              <div class="toolbar">
+                <h3>Inventario de Activos</h3>
+                <button class="btn btn-primary" id="btnAbrirModalActivo">+ Nuevo Activo</button>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Nombre</th>
+                      <th>Tipo</th>
+                      <th>Estado</th>
+                      <th>Valor</th>
+                    </tr>
+                  </thead>
+                  <tbody id="activosTableBody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="toolbar">
+                <h3>Préstamos de Activos</h3>
+                <button class="btn btn-secondary" id="btnAbrirModalPrestamo">+ Registrar Préstamo</button>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Activo</th>
+                      <th>Prestatario</th>
+                      <th>Fecha</th>
+                      <th>Estado</th>
+                      <th>Acción</th>
+                    </tr>
+                  </thead>
+                  <tbody id="prestamosTableBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- MODAL NUEVO SOCIO -->
+  <div class="modal-backdrop" id="modalSocio">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>Nuevo Socio</h3>
+        <button class="btn btn-secondary" data-close="modalSocio">✕</button>
+      </div>
+      <form id="formSocio">
+        <div class="form-grid">
+          <div class="form-field">
+            <label for="socioNombre">Nombre *</label>
+            <input type="text" id="socioNombre" required />
+          </div>
+          <div class="form-field">
+            <label for="socioApellidos">Apellidos *</label>
+            <input type="text" id="socioApellidos" required />
+          </div>
+          <div class="form-field">
+            <label for="socioDni">DNI *</label>
+            <input type="text" id="socioDni" required />
+          </div>
+          <div class="form-field">
+            <label for="socioTelefono">Teléfono</label>
+            <input type="text" id="socioTelefono" />
+          </div>
+          <div class="form-field full">
+            <label for="socioEmail">Email</label>
+            <input type="email" id="socioEmail" />
+          </div>
+          <div class="form-field full">
+            <label for="socioDireccion">Dirección</label>
+            <input type="text" id="socioDireccion" />
+          </div>
+          <div class="form-field">
+            <label for="socioCuota">Importe de cuota (€) *</label>
+            <input type="number" step="0.01" min="0" id="socioCuota" value="30.00" required />
+          </div>
+          <div class="form-field">
+            <label for="socioPeriodicidad">Veces de cuota al año</label>
+            <select id="socioPeriodicidad">
+              <option value="1" selected>1 vez al año (por defecto)</option>
+              <option value="2">2 veces al año</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="socioEstado">Estado</label>
+            <select id="socioEstado">
+              <option value="Activo" selected>Activo</option>
+              <option value="Inactivo">Inactivo</option>
+              <option value="Suspension">Suspensión</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label>Modalidad</label>
+            <label class="check-row">
+              <input type="checkbox" id="socioEsFamilia" checked />
+              Es familia (por defecto)
+            </label>
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" data-close="modalSocio">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Guardar Socio</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL FAMILIARES DE UN SOCIO -->
+  <div class="modal-backdrop" id="modalFamiliares">
+    <div class="modal">
+      <div class="modal-head">
+        <h3 id="tituloModalFamiliares">Familiares del Socio</h3>
+        <button class="btn btn-secondary" data-close="modalFamiliares">✕</button>
+      </div>
+      <div class="table-wrap" style="margin-bottom: 16px;">
+        <table>
+          <thead>
+            <tr>
+              <th>Nombre y Apellidos</th>
+              <th>Relación</th>
+              <th>DNI</th>
+            </tr>
+          </thead>
+          <tbody id="listaFamiliaresBody"></tbody>
+        </table>
+      </div>
+      <form id="formFamiliar">
+        <div class="form-grid">
+          <div class="form-field">
+            <label for="famNombre">Nombre *</label>
+            <input type="text" id="famNombre" required />
+          </div>
+          <div class="form-field">
+            <label for="famApellido1">Primer apellido *</label>
+            <input type="text" id="famApellido1" required />
+          </div>
+          <div class="form-field">
+            <label for="famApellido2">Segundo apellido</label>
+            <input type="text" id="famApellido2" />
+          </div>
+          <div class="form-field">
+            <label for="famRelacion">Relación *</label>
+            <input type="text" id="famRelacion" placeholder="Cónyuge, Hijo/a..." required />
+          </div>
+          <div class="form-field full">
+            <label for="famDni">DNI (opcional)</label>
+            <input type="text" id="famDni" />
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" data-close="modalFamiliares">Cerrar</button>
+          <button type="submit" class="btn btn-primary">+ Añadir Familiar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL NUEVA PARTIDA -->
+  <div class="modal-backdrop" id="modalPartida">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>Nueva Partida Contable</h3>
+        <button class="btn btn-secondary" data-close="modalPartida">✕</button>
+      </div>
+      <form id="formPartida">
+        <div class="form-grid">
+          <div class="form-field full">
+            <label for="partDescripcion">Descripción *</label>
+            <input type="text" id="partDescripcion" required />
+          </div>
+          <div class="form-field">
+            <label for="partTipo">Tipo</label>
+            <select id="partTipo">
+              <option value="Ingreso">Ingreso</option>
+              <option value="Gasto">Gasto</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="partImporte">Importe (€) *</label>
+            <input type="number" step="0.01" min="0.01" id="partImporte" required />
+          </div>
+          <div class="form-field full">
+            <label for="partReferencia">Referencia (opcional)</label>
+            <input type="text" id="partReferencia" />
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" data-close="modalPartida">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Guardar Partida</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL NUEVO PROYECTO -->
+  <div class="modal-backdrop" id="modalProyecto">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>Nuevo Proyecto</h3>
+        <button class="btn btn-secondary" data-close="modalProyecto">✕</button>
+      </div>
+      <form id="formProyecto">
+        <div class="form-grid">
+          <div class="form-field full">
+            <label for="proyNombre">Nombre *</label>
+            <input type="text" id="proyNombre" required />
+          </div>
+          <div class="form-field full">
+            <label for="proyDescripcion">Descripción</label>
+            <textarea id="proyDescripcion" rows="2"></textarea>
+          </div>
+          <div class="form-field">
+            <label for="proyFechaInicio">Fecha inicio *</label>
+            <input type="date" id="proyFechaInicio" required />
+          </div>
+          <div class="form-field">
+            <label for="proyPresupuesto">Presupuesto (€) *</label>
+            <input type="number" step="0.01" min="0" id="proyPresupuesto" required />
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" data-close="modalProyecto">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Guardar Proyecto</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL PARTICIPANTES PROYECTO -->
+  <div class="modal-backdrop" id="modalParticipantes">
+    <div class="modal">
+      <div class="modal-head">
+        <h3 id="tituloModalParticipantes">Participantes del Proyecto</h3>
+        <button class="btn btn-secondary" data-close="modalParticipantes">✕</button>
+      </div>
+      <div class="table-wrap" style="margin-bottom: 16px;">
+        <table>
+          <thead>
+            <tr>
+              <th>Nombre</th>
+              <th>Rol</th>
+              <th>Aportación</th>
+            </tr>
+          </thead>
+          <tbody id="listaParticipantesBody"></tbody>
+        </table>
+      </div>
+      <form id="formParticipante">
+        <div class="form-grid">
+          <div class="form-field">
+            <label for="partNombre">Nombre *</label>
+            <input type="text" id="partNombre" required />
+          </div>
+          <div class="form-field">
+            <label for="partRol">Rol *</label>
+            <input type="text" id="partRol" required />
+          </div>
+          <div class="form-field">
+            <label for="partAportacion">Aportación (€)</label>
+            <input type="number" step="0.01" min="0" id="partAportacion" value="0" />
+          </div>
+          <div class="form-field">
+            <label>Socio</label>
+            <label class="check-row">
+              <input type="checkbox" id="partEsSocio" checked />
+              Es socio de la asociación
+            </label>
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" data-close="modalParticipantes">Cerrar</button>
+          <button type="submit" class="btn btn-primary">+ Añadir Participante</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL NUEVO ACTIVO -->
+  <div class="modal-backdrop" id="modalActivo">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>Nuevo Activo</h3>
+        <button class="btn btn-secondary" data-close="modalActivo">✕</button>
+      </div>
+      <form id="formActivo">
+        <div class="form-grid">
+          <div class="form-field">
+            <label for="actNombre">Nombre *</label>
+            <input type="text" id="actNombre" required />
+          </div>
+          <div class="form-field">
+            <label for="actTipo">Tipo</label>
+            <select id="actTipo">
+              <option value="Material">Material</option>
+              <option value="Inmueble">Inmueble</option>
+              <option value="Equipo">Equipo</option>
+              <option value="Vehiculo">Vehículo</option>
+              <option value="Otro">Otro</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="actValor">Valor de compra (€) *</label>
+            <input type="number" step="0.01" min="0" id="actValor" required />
+          </div>
+          <div class="form-field">
+            <label for="actFecha">Fecha de compra *</label>
+            <input type="date" id="actFecha" required />
+          </div>
+          <div class="form-field">
+            <label for="actEstado">Estado *</label>
+            <input type="text" id="actEstado" value="Disponible" required />
+          </div>
+          <div class="form-field">
+            <label for="actDescripcion">Descripción</label>
+            <input type="text" id="actDescripcion" />
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" data-close="modalActivo">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Guardar Activo</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL NUEVO PRÉSTAMO -->
+  <div class="modal-backdrop" id="modalPrestamo">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>Registrar Préstamo</h3>
+        <button class="btn btn-secondary" data-close="modalPrestamo">✕</button>
+      </div>
+      <form id="formPrestamo">
+        <div class="form-grid">
+          <div class="form-field">
+            <label for="preActivoId">ID Activo *</label>
+            <input type="number" id="preActivoId" value="1" required />
+          </div>
+          <div class="form-field">
+            <label for="preActivoNombre">Nombre Activo *</label>
+            <input type="text" id="preActivoNombre" required />
+          </div>
+          <div class="form-field">
+            <label for="prePrestatarioId">ID Prestatario (0 si externo)</label>
+            <input type="number" id="prePrestatarioId" value="0" />
+          </div>
+          <div class="form-field">
+            <label for="prePrestatarioNombre">Nombre Prestatario *</label>
+            <input type="text" id="prePrestatarioNombre" required />
+          </div>
+          <div class="form-field full">
+            <label for="preNotas">Notas (opcional)</label>
+            <input type="text" id="preNotas" />
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" data-close="modalPrestamo">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Guardar Préstamo</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const hasTauri = () => Boolean(window.__TAURI__ && window.__TAURI__.core);
+
+    async function tauriInvoke(cmd, args = {}) {
+      return window.__TAURI__.core.invoke(cmd, args);
+    }
+
+    const state = {
+      tauriOnline: false,
+      socios: [],
+      familiaresPorSocio: {},
+      cuotasPendientes: [],
+      balance: { fecha: "", activo_total: 0, pasivo_total: 0, patrimonio_neto: 0 },
+      partidas: [],
+      proyectos: [],
+      participantesPorProyecto: {},
+      activos: [],
+      prestamos: [],
+      socioActualId: null,
+      proyectoActualId: null
+    };
+
+    const fmtEur = (n) =>
+      new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR" }).format(Number(n) || 0);
+
+    const hoyIso = () => new Date().toISOString().slice(0, 10);
+
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      setTimeout(() => el.classList.remove("show"), 2600);
+    }
+
+    function openModal(id) {
+      document.getElementById(id).classList.add("open");
+    }
+
+    function closeModal(id) {
+      document.getElementById(id).classList.remove("open");
+    }
+
+    document.querySelectorAll("[data-close]").forEach((btn) => {
+      btn.addEventListener("click", () => closeModal(btn.dataset.close));
+    });
+
+    const TITULOS = {
+      resumen: ["Resumen", "Vista general de socios, familias, cuotas y contabilidad"],
+      socios: ["Socios y Familiares", "Gestión de socios titulares (por defecto en familia) y miembros familiares"],
+      cuotas: ["Cuotas Pendientes", "Control de recibos pendientes y cobros"],
+      contabilidad: ["Contabilidad", "Balance general y libro de ingresos y gastos"],
+      proyectos: ["Proyectos", "Seguimiento de proyectos, presupuestos y aportaciones"],
+      activos: ["Activos y Préstamos", "Inventario material y control de préstamos"]
+    };
+
+    function switchSection(name) {
+      document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.section === name));
+      document.querySelectorAll(".section").forEach((s) => s.classList.toggle("active", s.id === `sec-${name}`));
+      const [t, s] = TITULOS[name] || TITULOS.resumen;
+      document.getElementById("pageTitle").textContent = t;
+      document.getElementById("pageSubtitle").textContent = s;
+    }
+
+    document.querySelectorAll(".nav-btn").forEach((btn) => {
+      btn.addEventListener("click", () => switchSection(btn.dataset.section));
+    });
+
+    document.querySelectorAll("[data-jump]").forEach((btn) => {
+      btn.addEventListener("click", () => switchSection(btn.dataset.jump));
+    });
+
+    async function cargarTodo() {
+      if (!hasTauri()) {
+        state.tauriOnline = false;
+        document.getElementById("tauriStatus").textContent = "Estado Tauri: fuera de ventana Tauri (modo local)";
+        renderAll();
+        return;
+      }
+
+      try {
+        const [socios, cuotas, balance, partidas, proyectos, activos, prestamos] = await Promise.all([
+          tauriInvoke("list_socios"),
+          tauriInvoke("list_cuotas_pendientes"),
+          tauriInvoke("get_balance"),
+          tauriInvoke("list_partidas"),
+          tauriInvoke("list_proyectos"),
+          tauriInvoke("list_activos"),
+          tauriInvoke("list_prestamos")
+        ]);
+
+        state.tauriOnline = true;
+        state.socios = socios || [];
+        state.cuotasPendientes = cuotas || [];
+        state.balance = balance || { fecha: "", activo_total: 0, pasivo_total: 0, patrimonio_neto: 0 };
+        state.partidas = partidas || [];
+        state.proyectos = proyectos || [];
+        state.activos = activos || [];
+        state.prestamos = prestamos || [];
+
+        await Promise.all(
+          state.socios.map(async (s) => {
+            try {
+              state.familiaresPorSocio[s.id] = await tauriInvoke("list_familiares", { socioId: s.id });
+            } catch {
+              state.familiaresPorSocio[s.id] = state.familiaresPorSocio[s.id] || [];
+            }
+          })
+        );
+
+        document.getElementById("tauriStatus").textContent = "Estado Tauri: conectada a SQLite";
+      } catch (err) {
+        state.tauriOnline = false;
+        document.getElementById("tauriStatus").textContent = `Estado Tauri: error (${err})`;
+        showToast(`Error al cargar datos: ${err}`);
+      }
+      renderAll();
+    }
+
+    function totalFamiliares() {
+      return state.socios.reduce((acc, s) => acc + (state.familiaresPorSocio[s.id]?.length || 0), 0);
+    }
+
+    function renderAll() {
+      const numSocios = state.socios.length;
+      const numFamiliares = totalFamiliares();
+      const totalPersonas = numSocios + numFamiliares;
+
+      document.getElementById("kpiTotalMiembros").textContent = totalPersonas;
+      document.getElementById("kpiDesgloseMiembros").textContent =
+        `${numSocios} socios titulares + ${numFamiliares} familiares`;
+
+      document.getElementById("sumSociosTitulares").textContent = numSocios;
+      document.getElementById("sumFamiliares").textContent = numFamiliares;
+      document.getElementById("sumTotalPersonas").textContent = totalPersonas;
+
+      const totalPendiente = state.cuotasPendientes.reduce((a, c) => a + (c.importe || 0), 0);
+      document.getElementById("kpiCuotasPendientes").textContent = fmtEur(totalPendiente);
+      document.getElementById("kpiCuotasCount").textContent = `${state.cuotasPendientes.length} recibos pendientes`;
+      document.getElementById("badgeTotalCuotas").textContent = `Total: ${fmtEur(totalPendiente)}`;
+
+      document.getElementById("kpiPatrimonio").textContent = fmtEur(state.balance.patrimonio_neto);
+      document.getElementById("kpiSaldoCuenta").textContent = `Saldo en cuenta: ${fmtEur(state.balance.activo_total)}`;
+
+      const valorActivos = state.activos.reduce((a, x) => a + (x.valor_compra || 0), 0);
+      const prestamosActivos = state.prestamos.filter((p) => p.estado === "Activo").length;
+      document.getElementById("kpiValorActivos").textContent = fmtEur(valorActivos);
+      document.getElementById("kpiPrestamosActivos").textContent = `${prestamosActivos} préstamos activos`;
+
+      renderResumenTablas();
+      renderSocios();
+      renderCuotas();
+      renderContabilidad();
+      renderProyectos();
+      renderActivosYPrestamos();
+    }
+
+    function renderResumenTablas() {
+      const pBody = document.getElementById("resumenPartidasBody");
+      pBody.innerHTML = state.partidas.slice(0, 5).map((p) => `
+        <tr>
+          <td>${p.fecha}</td>
+          <td>${p.descripcion}</td>
+          <td><span class="badge ${p.tipo === "Ingreso" ? "badge-ok" : "badge-bad"}">${p.tipo}</span></td>
+          <td>${fmtEur(p.importe)}</td>
+        </tr>
+      `).join("") || `<tr><td colspan="4">Sin partidas registradas</td></tr>`;
+
+      const cBody = document.getElementById("resumenCuotasBody");
+      cBody.innerHTML = state.cuotasPendientes.slice(0, 5).map((c) => `
+        <tr>
+          <td>${c.socio_nombre}</td>
+          <td>${c.mes}/${c.año}</td>
+          <td>${fmtEur(c.importe)}</td>
+          <td><button class="btn btn-success" onclick="pagarCuota(${c.id})">Pagar</button></td>
+        </tr>
+      `).join("") || `<tr><td colspan="4">No hay cuotas pendientes</td></tr>`;
+    }
+
+    function renderSocios() {
+      const q = document.getElementById("buscarSocio").value.trim().toLowerCase();
+      const est = document.getElementById("filtroEstadoSocio").value;
+      const body = document.getElementById("sociosTableBody");
+
+      const filtrados = state.socios.filter((s) => {
+        const matchTexto = `${s.nombre} ${s.apellidos} ${s.dni}`.toLowerCase().includes(q);
+        const matchEstado = est === "todos" || s.estado === est;
+        return matchTexto && matchEstado;
+      });
+
+      body.innerHTML = filtrados.map((s) => {
+        const fams = state.familiaresPorSocio[s.id]?.length || 0;
+        const totalUnidad = 1 + fams;
+        const esFam = s.es_familia !== false;
+        const freq = s.periodicidad_cuota === 2 ? 2 : 1;
+        const anual = (Number(s.cuota_mensual) || 0) * freq;
+        const freqTxt = freq === 2 ? "2 veces/año" : "1 vez/año";
+
+        const badgeClass =
+          s.estado === "Activo" ? "badge-ok" : s.estado === "Inactivo" ? "badge-bad" : "badge-warn";
+
+        return `
+          <tr>
+            <td>${s.id}</td>
+            <td><strong>${s.nombre} ${s.apellidos}</strong></td>
+            <td>${s.dni || "-"}</td>
+            <td>
+              ${esFam ? `Familia: 1 titular + ${fams} fam.` : `Individual: 1 titular + ${fams} fam.`}
+              <strong>(= ${totalUnidad})</strong>
+            </td>
+            <td>${fmtEur(s.cuota_mensual)} · ${freqTxt} <span class="badge badge-neutral">Anual: ${fmtEur(anual)}</span></td>
+            <td><span class="badge ${badgeClass}">${s.estado}</span></td>
+            <td><button class="btn btn-secondary" onclick="abrirFamiliares(${s.id})">Familiares (${fams})</button></td>
+          </tr>
+        `;
+      }).join("") || `<tr><td colspan="7">No hay socios que coincidan con el filtro</td></tr>`;
+    }
+
+    document.getElementById("buscarSocio").addEventListener("input", renderSocios);
+    document.getElementById("filtroEstadoSocio").addEventListener("change", renderSocios);
+
+    function abrirNuevoSocioModal() {
+      document.getElementById("formSocio").reset();
+      document.getElementById("socioCuota").value = "30.00";
+      document.getElementById("socioPeriodicidad").value = "1";
+      document.getElementById("socioEsFamilia").checked = true;
+      document.getElementById("socioEstado").value = "Activo";
+      openModal("modalSocio");
+    }
+
+    document.getElementById("btnNuevoSocio").addEventListener("click", abrirNuevoSocioModal);
+    document.getElementById("btnAbrirModalSocio").addEventListener("click", abrirNuevoSocioModal);
+
+    document.getElementById("formSocio").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const periodicidad_cuota = Number(document.getElementById("socioPeriodicidad").value) === 2 ? 2 : 1;
+      const es_familia = document.getElementById("socioEsFamilia").checked;
+
+      const nuevo = {
+        id: 0,
+        nombre: document.getElementById("socioNombre").value.trim(),
+        apellidos: document.getElementById("socioApellidos").value.trim(),
+        dni: document.getElementById("socioDni").value.trim(),
+        email: document.getElementById("socioEmail").value.trim(),
+        telefono: document.getElementById("socioTelefono").value.trim(),
+        direccion: document.getElementById("socioDireccion").value.trim(),
+        fecha_alta: hoyIso(),
+        fecha_baja: null,
+        cuota_mensual: Number(document.getElementById("socioCuota").value) || 0,
+        periodicidad_cuota,
+        es_familia,
+        estado: document.getElementById("socioEstado").value
+      };
+
+      if (state.tauriOnline) {
+        await tauriInvoke("insert_socio", { socio: nuevo });
+        await cargarTodo();
+      } else {
+        nuevo.id = state.socios.length + 1;
+        state.socios.push(nuevo);
+        state.familiaresPorSocio[nuevo.id] = [];
+        renderAll();
+      }
+      closeModal("modalSocio");
+      showToast("Socio guardado");
+    });
+
+    async function abrirFamiliares(socioId) {
+      state.socioActualId = socioId;
+      const socio = state.socios.find((s) => s.id === socioId);
+      document.getElementById("tituloModalFamiliares").textContent =
+        `Familiares de ${socio ? `${socio.nombre} ${socio.apellidos}` : `Socio #${socioId}`}`;
+
+      if (state.tauriOnline) {
+        try {
+          state.familiaresPorSocio[socioId] = await tauriInvoke("list_familiares", { socioId });
+        } catch {}
+      }
+      renderFamiliaresModal();
+      openModal("modalFamiliares");
+    }
+
+    function renderFamiliaresModal() {
+      const fams = state.familiaresPorSocio[state.socioActualId] || [];
+      document.getElementById("listaFamiliaresBody").innerHTML = fams.map((f) => `
+        <tr>
+          <td>${f.nombre} ${f.apellido1} ${f.apellido2 || ""}</td>
+          <td>${f.relacion}</td>
+          <td>${f.dni || "-"}</td>
+        </tr>
+      `).join("") || `<tr><td colspan="3">Sin familiares registrados</td></tr>`;
+    }
+
+    document.getElementById("formFamiliar").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const socioId = state.socioActualId;
+      const fam = {
+        id: 0,
+        socio_id: socioId,
+        nombre: document.getElementById("famNombre").value.trim(),
+        apellido1: document.getElementById("famApellido1").value.trim(),
+        apellido2: document.getElementById("famApellido2").value.trim(),
+        relacion: document.getElementById("famRelacion").value.trim(),
+        dni: document.getElementById("famDni").value.trim() || null,
+        fecha_nacimiento: null,
+        activo: true
+      };
+
+      if (state.tauriOnline) {
+        await tauriInvoke("insert_familiar", { socioId, familiar: fam });
+        await cargarTodo();
+      } else {
+        state.familiaresPorSocio[socioId] = state.familiaresPorSocio[socioId] || [];
+        state.familiaresPorSocio[socioId].push(fam);
+        renderAll();
+      }
+      document.getElementById("formFamiliar").reset();
+      renderFamiliaresModal();
+      showToast("Familiar añadido");
+    });
+
+    function renderCuotas() {
+      document.getElementById("cuotasTableBody").innerHTML = state.cuotasPendientes.map((c) => `
+        <tr>
+          <td>${c.id}</td>
+          <td>${c.socio_nombre}</td>
+          <td>${c.mes}/${c.año}</td>
+          <td>${c.forma_pago}</td>
+          <td>${fmtEur(c.importe)}</td>
+          <td><span class="badge badge-warn">${c.estado}</span></td>
+          <td><button class="btn btn-success" onclick="pagarCuota(${c.id})">Marcar Pagada</button></td>
+        </tr>
+      `).join("") || `<tr><td colspan="7">No hay cuotas pendientes</td></tr>`;
+    }
+
+    async function pagarCuota(cuotaId) {
+      if (state.tauriOnline) {
+        await tauriInvoke("pagar_cuota", { cuotaId });
+        await cargarTodo();
+      } else {
+        state.cuotasPendientes = state.cuotasPendientes.filter((c) => c.id !== cuotaId);
+        renderAll();
+      }
+      showToast("Cuota marcada como pagada");
+    }
+
+    function renderContabilidad() {
+      document.getElementById("balActivo").textContent = fmtEur(state.balance.activo_total);
+      document.getElementById("balPasivo").textContent = fmtEur(state.balance.pasivo_total);
+      document.getElementById("balPatrimonio").textContent = fmtEur(state.balance.patrimonio_neto);
+
+      document.getElementById("partidasTableBody").innerHTML = state.partidas.map((p) => `
+        <tr>
+          <td>${p.fecha}</td>
+          <td>${p.descripcion}</td>
+          <td>${p.referencia || "-"}</td>
+          <td><span class="badge ${p.tipo === "Ingreso" ? "badge-ok" : "badge-bad"}">${p.tipo}</span></td>
+          <td>${p.tipo === "Ingreso" ? "+" : "-"}${fmtEur(p.importe)}</td>
+        </tr>
+      `).join("") || `<tr><td colspan="5">Sin partidas contables</td></tr>`;
+    }
+
+    document.getElementById("btnAbrirModalPartida").addEventListener("click", () => {
+      document.getElementById("formPartida").reset();
+      openModal("modalPartida");
+    });
+
+    document.getElementById("formPartida").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const partida = {
+        id: 0,
+        fecha: hoyIso(),
+        descripcion: document.getElementById("partDescripcion").value.trim(),
+        importe: Number(document.getElementById("partImporte").value) || 0,
+        tipo: document.getElementById("partTipo").value,
+        referencia: document.getElementById("partReferencia").value.trim() || null
+      };
+
+      if (state.tauriOnline) {
+        await tauriInvoke("insert_partida", { partida });
+        await cargarTodo();
+      } else {
+        state.partidas.unshift(partida);
+        const delta = partida.tipo === "Ingreso" ? partida.importe : -partida.importe;
+        state.balance.patrimonio_neto += delta;
+        renderAll();
+      }
+      closeModal("modalPartida");
+      showToast("Partida registrada");
+    });
+
+    function renderProyectos() {
+      const grid = document.getElementById("proyectosGrid");
+      grid.innerHTML = state.proyectos.map((p) => `
+        <div class="project-card">
+          <div class="project-top">
+            <strong>${p.nombre}</strong>
+            <span class="badge badge-neutral">${p.estado}</span>
+          </div>
+          <p class="project-meta">${p.descripcion || "Sin descripción"}</p>
+          <p class="project-meta">Inicio: ${p.fecha_inicio} · Presupuesto: <strong>${fmtEur(p.presupuesto)}</strong></p>
+          <div>
+            <button class="btn btn-secondary" onclick="abrirParticipantes(${p.id})">Participantes</button>
+          </div>
+        </div>
+      `).join("") || `<div class="card">No hay proyectos registrados</div>`;
+    }
+
+    document.getElementById("btnAbrirModalProyecto").addEventListener("click", () => {
+      document.getElementById("formProyecto").reset();
+      document.getElementById("proyFechaInicio").value = hoyIso();
+      openModal("modalProyecto");
+    });
+
+    document.getElementById("formProyecto").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const proy = {
+        id: 0,
+        nombre: document.getElementById("proyNombre").value.trim(),
+        descripcion: document.getElementById("proyDescripcion").value.trim(),
+        fecha_inicio: document.getElementById("proyFechaInicio").value || hoyIso(),
+        fecha_fin: null,
+        estado: "Planeacion",
+        presupuesto: Number(document.getElementById("proyPresupuesto").value) || 0
+      };
+
+      if (state.tauriOnline) {
+        await tauriInvoke("insert_proyecto", { proyecto: proy });
+        await cargarTodo();
+      } else {
+        proy.id = state.proyectos.length + 1;
+        state.proyectos.push(proy);
+        renderAll();
+      }
+      closeModal("modalProyecto");
+      showToast("Proyecto creado");
+    });
+
+    async function abrirParticipantes(proyectoId) {
+      state.proyectoActualId = proyectoId;
+      const proy = state.proyectos.find((p) => p.id === proyectoId);
+      document.getElementById("tituloModalParticipantes").textContent =
+        `Participantes · ${proy ? proy.nombre : `Proyecto #${proyectoId}`}`;
+
+      if (state.tauriOnline) {
+        try {
+          state.participantesPorProyecto[proyectoId] = await tauriInvoke("list_participantes", { proyectoId });
+        } catch {}
+      }
+      renderParticipantesModal();
+      openModal("modalParticipantes");
+    }
+
+    function renderParticipantesModal() {
+      const list = state.participantesPorProyecto[state.proyectoActualId] || [];
+      document.getElementById("listaParticipantesBody").innerHTML = list.map((x) => `
+        <tr>
+          <td>${x.nombre}</td>
+          <td>${x.rol}</td>
+          <td>${fmtEur(x.aportacion)}</td>
+        </tr>
+      `).join("") || `<tr><td colspan="3">Sin participantes</td></tr>`;
+    }
+
+    document.getElementById("formParticipante").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const proyId = state.proyectoActualId;
+      const part = {
+        id: 0,
+        proyecto_id: proyId,
+        persona_id: 0,
+        nombre: document.getElementById("partNombre").value.trim(),
+        es_socio: document.getElementById("partEsSocio").checked,
+        rol: document.getElementById("partRol").value.trim(),
+        aportacion: Number(document.getElementById("partAportacion").value) || 0
+      };
+
+      if (state.tauriOnline) {
+        await tauriInvoke("insert_participante", { proyectoId: proyId, part });
+        await cargarTodo();
+      } else {
+        state.participantesPorProyecto[proyId] = state.participantesPorProyecto[proyId] || [];
+        state.participantesPorProyecto[proyId].push(part);
+      }
+      document.getElementById("formParticipante").reset();
+      document.getElementById("partEsSocio").checked = true;
+      renderParticipantesModal();
+      showToast("Participante añadido");
+    });
+
+    function renderActivosYPrestamos() {
+      document.getElementById("activosTableBody").innerHTML = state.activos.map((a) => `
+        <tr>
+          <td><strong>${a.nombre}</strong></td>
+          <td>${a.tipo}</td>
+          <td>${a.estado}</td>
+          <td>${fmtEur(a.valor_compra)}</td>
+        </tr>
+      `).join("") || `<tr><td colspan="4">Sin activos registrados</td></tr>`;
+
+      document.getElementById("prestamosTableBody").innerHTML = state.prestamos.map((p) => `
+        <tr>
+          <td>${p.activo_nombre}</td>
+          <td>${p.prestatario_nombre}</td>
+          <td>${p.fecha_prestamo}</td>
+          <td><span class="badge ${p.estado === "Activo" ? "badge-warn" : "badge-ok"}">${p.estado}</span></td>
+          <td>
+            ${p.estado === "Activo"
+              ? `<button class="btn btn-secondary" onclick="devolverPrestamo(${p.id})">Devolver</button>`
+              : "-"}
+          </td>
+        </tr>
+      `).join("") || `<tr><td colspan="5">Sin préstamos registrados</td></tr>`;
+    }
+
+    document.getElementById("btnAbrirModalActivo").addEventListener("click", () => {
+      document.getElementById("formActivo").reset();
+      document.getElementById("actFecha").value = hoyIso();
+      document.getElementById("actEstado").value = "Disponible";
+      openModal("modalActivo");
+    });
+
+    document.getElementById("formActivo").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const act = {
+        id: 0,
+        nombre: document.getElementById("actNombre").value.trim(),
+        descripcion: document.getElementById("actDescripcion").value.trim(),
+        tipo: document.getElementById("actTipo").value,
+        valor_compra: Number(document.getElementById("actValor").value) || 0,
+        fecha_compra: document.getElementById("actFecha").value || hoyIso(),
+        estado: document.getElementById("actEstado").value.trim() || "Disponible"
+      };
+
+      if (state.tauriOnline) {
+        await tauriInvoke("insert_activo", { activo: act });
+        await cargarTodo();
+      } else {
+        act.id = state.activos.length + 1;
+        state.activos.push(act);
+        renderAll();
+      }
+      closeModal("modalActivo");
+      showToast("Activo guardado");
+    });
+
+    document.getElementById("btnAbrirModalPrestamo").addEventListener("click", () => {
+      document.getElementById("formPrestamo").reset();
+      document.getElementById("preActivoId").value = "1";
+      document.getElementById("prePrestatarioId").value = "0";
+      openModal("modalPrestamo");
+    });
+
+    document.getElementById("formPrestamo").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const pre = {
+        id: 0,
+        activo_id: Number(document.getElementById("preActivoId").value) || 1,
+        activo_nombre: document.getElementById("preActivoNombre").value.trim(),
+        prestatario_id: Number(document.getElementById("prePrestatarioId").value) || 0,
+        prestatario_nombre: document.getElementById("prePrestatarioNombre").value.trim(),
+        fecha_prestamo: hoyIso(),
+        fecha_devolucion: null,
+        estado: "Activo",
+        notas: document.getElementById("preNotas").value.trim() || null
+      };
+
+      if (state.tauriOnline) {
+        await tauriInvoke("insert_prestamo", { prestamo: pre });
+        await cargarTodo();
+      } else {
+        pre.id = state.prestamos.length + 1;
+        state.prestamos.push(pre);
+        renderAll();
+      }
+      closeModal("modalPrestamo");
+      showToast("Préstamo registrado");
+    });
+
+    async function devolverPrestamo(id) {
+      if (state.tauriOnline) {
+        await tauriInvoke("devolver_activo", { prestamoId: id });
+        await cargarTodo();
+      } else {
+        const p = state.prestamos.find((x) => x.id === id);
+        if (p) {
+          p.estado = "Devuelto";
+          p.fecha_devolucion = hoyIso();
+        }
+        renderAll();
+      }
+      showToast("Activo devuelto");
+    }
+
+    document.getElementById("btnRecargar").addEventListener("click", cargarTodo);
+
+    cargarTodo();
+  </script>
+</body>
+</html>

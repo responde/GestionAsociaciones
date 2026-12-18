@@ -1,0 +1,291 @@
+use serde::{Deserialize, Serialize};
+
+fn default_periodicidad_cuota() -> u8 {
+    1
+}
+
+fn default_es_familia() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Socio {
+    pub id: i64,
+    pub nombre: String,
+    pub apellidos: String,
+    pub dni: String,
+    pub email: String,
+    pub telefono: String,
+    pub direccion: String,
+    pub fecha_alta: String,
+    pub fecha_baja: Option<String>,
+    pub cuota_mensual: f64,
+    #[serde(default = "default_periodicidad_cuota")]
+    pub periodicidad_cuota: u8,
+    #[serde(default = "default_es_familia")]
+    pub es_familia: bool,
+    pub estado: SocioEstado,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub enum SocioEstado {
+    Activo,
+    Inactivo,
+    Suspension,
+}
+
+impl Default for SocioEstado {
+    fn default() -> Self {
+        SocioEstado::Activo
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Familiar {
+    pub id: i64,
+    pub socio_id: i64,
+    pub nombre: String,
+    pub apellido1: String,
+    pub apellido2: String,
+    pub relacion: String,
+    pub dni: Option<String>,
+    pub fecha_nacimiento: Option<String>,
+    pub activo: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Cuota {
+    pub id: i64,
+    pub socio_id: i64,
+    pub socio_nombre: String,
+    pub importe: f64,
+    pub mes: u32,
+    pub año: u32,
+    pub fecha_pago: Option<String>,
+    pub estado: EstadoCuota,
+    pub referencia_bancaria: Option<String>,
+    pub forma_pago: FormaPago,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub enum EstadoCuota {
+    Pendiente,
+    Pagada,
+    Atrasada,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub enum FormaPago {
+    Efectivo,
+    Transferencia,
+    Bizum,
+    Tarjeta,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MovimientoBancario {
+    pub id: i64,
+    pub fecha: String,
+    pub concepto: String,
+    pub importe: f64,
+    pub tipo: TipoMovimiento,
+    pub cuenta_origen: Option<String>,
+    pub cuenta_destino: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub enum TipoMovimiento {
+    Entrada,
+    Salida,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ImportacionMovimientosResumen {
+    pub importados: usize,
+    pub omitidos: usize,
+    pub errores: Vec<String>,
+    pub balance: Balance,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Partida {
+    pub id: i64,
+    pub fecha: String,
+    pub descripcion: String,
+    pub importe: f64,
+    pub tipo: TipoPartida,
+    pub referencia: Option<String>,
+    #[serde(default)]
+    pub proyecto_id: Option<i64>,
+    #[serde(default)]
+    pub proyecto_nombre: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub enum TipoPartida {
+    Ingreso,
+    Gasto,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Balance {
+    pub fecha: String,
+    pub activo_total: f64,
+    pub pasivo_total: f64,
+    pub patrimonio_neto: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Proyecto {
+    pub id: i64,
+    pub nombre: String,
+    pub descripcion: String,
+    pub fecha_inicio: String,
+    pub fecha_fin: Option<String>,
+    pub estado: EstadoProyecto,
+    pub presupuesto: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub enum EstadoProyecto {
+    Planeacion,
+    EnCurso,
+    Finalizado,
+    Cancelado,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EjecucionProyecto {
+    pub proyecto_id: i64,
+    pub proyecto_nombre: String,
+    pub presupuesto: f64,
+    pub ingresos_asociados: f64,
+    pub gastos_asociados: f64,
+    pub saldo_proyecto: f64,
+    pub porcentaje_presupuesto_ejecutado: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ResumenAnual {
+    pub anio: String,
+    pub ingresos_partidas: f64,
+    pub gastos_partidas: f64,
+    pub cuotas_cobradas: f64,
+    pub resultado_neto: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ParticipanteProyecto {
+    pub id: i64,
+    pub proyecto_id: i64,
+    pub persona_id: i64,
+    pub nombre: String,
+    pub es_socio: bool,
+    pub rol: String,
+    pub aportacion: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Activo {
+    pub id: i64,
+    pub nombre: String,
+    pub descripcion: String,
+    pub tipo: TipoActivo,
+    pub valor_compra: f64,
+    pub fecha_compra: String,
+    pub estado: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub enum TipoActivo {
+    Material,
+    Inmueble,
+    Equipo,
+    Vehiculo,
+    Otro,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PrestamoActivo {
+    pub id: i64,
+    pub activo_id: i64,
+    pub activo_nombre: String,
+    pub prestatario_id: i64,
+    pub prestatario_nombre: String,
+    pub fecha_prestamo: String,
+    pub fecha_devolucion: Option<String>,
+    pub estado: EstadoPrestamo,
+    pub notas: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub enum EstadoPrestamo {
+    Activo,
+    Devuelto,
+    Perdido,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InstanciaOrganismo {
+    pub id: i64,
+    pub organismo: String,
+    pub fecha_envio: String,
+    pub asunto: String,
+    pub descripcion: String,
+    pub es_transparencia: bool,
+    pub plazo_dias: i32,
+    pub dias_aviso: i32,
+    pub fecha_limite_transparencia: Option<String>,
+    pub directorio_ref: String,
+    pub pdf_nombre: Option<String>,
+    pub pdf_ruta: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Acta {
+    pub id: i64,
+    pub titulo: String,
+    pub tipo: String,
+    pub fecha: String,
+    pub asistentes: String,
+    pub acuerdos: String,
+    pub directorio_ref: String,
+    pub pdf_nombre: Option<String>,
+    pub pdf_ruta: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Comunicado {
+    pub id: i64,
+    pub asunto: String,
+    pub fecha: String,
+    pub canal: String,
+    pub acta_id: Option<i64>,
+    pub acta_titulo: Option<String>,
+    pub mensaje: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ConfiguracionAsociacion {
+    pub nombre_asociacion: String,
+    pub subtitulo_asociacion: String,
+    pub icono_tipo: String,
+    pub icono_valor: String,
+    pub icono_data_url: Option<String>,
+    pub directorio_actas_pdf: String,
+    pub directorio_instancias_pdf: String,
+}
+
+impl Default for ConfiguracionAsociacion {
+    fn default() -> Self {
+        Self {
+            nombre_asociacion: "Gestor Asociación".to_string(),
+            subtitulo_asociacion: "Socios, Actas e Instancias".to_string(),
+            icono_tipo: "texto".to_string(),
+            icono_valor: "GA".to_string(),
+            icono_data_url: None,
+            directorio_actas_pdf: "actas_asamblea".to_string(),
+            directorio_instancias_pdf: "instancias_organismos".to_string(),
+        }
+    }
+}
