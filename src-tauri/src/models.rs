@@ -8,6 +8,10 @@ fn default_es_familia() -> bool {
     true
 }
 
+fn default_estado_instancia() -> String {
+    "Presentada".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Socio {
     pub id: i64,
@@ -65,6 +69,12 @@ pub struct Cuota {
     pub estado: EstadoCuota,
     pub referencia_bancaria: Option<String>,
     pub forma_pago: FormaPago,
+    #[serde(default)]
+    pub numero_recibo: Option<String>,
+    #[serde(default)]
+    pub fecha_emision_recibo: Option<String>,
+    #[serde(default)]
+    pub ruta_recibo_pdf: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -239,6 +249,43 @@ pub struct InstanciaOrganismo {
     pub directorio_ref: String,
     pub pdf_nombre: Option<String>,
     pub pdf_ruta: Option<String>,
+    #[serde(default = "default_estado_instancia")]
+    pub estado: String,
+    #[serde(default)]
+    pub ejercicio: Option<i32>,
+    #[serde(default)]
+    pub expediente_ref: Option<String>,
+    #[serde(default)]
+    pub etiquetas: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EtiquetaInstancia {
+    pub id: i64,
+    pub nombre: String,
+    pub color: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InstanciaEvento {
+    pub id: i64,
+    pub instancia_id: i64,
+    pub fecha: String,
+    pub tipo: String,
+    pub resumen: String,
+    pub ruta_adjunto_pdf: Option<String>,
+    pub creado_en: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InformeEmitido {
+    pub id: i64,
+    pub tipo: String,
+    pub ejercicio: Option<i32>,
+    pub proyecto_id: Option<i64>,
+    pub formato: String,
+    pub ruta_archivo: Option<String>,
+    pub generado_en: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -1,6 +1,6 @@
 use crate::*;
 use rusqlite::{params, Connection};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::PathBuf;
 
@@ -21,6 +21,40 @@ fn clean_opt_option_string(opt: &Option<String>) -> Option<String> {
     opt.as_ref().and_then(|s| clean_opt_string(s))
 }
 
+fn table_exists(conn: &Connection, table: &str) -> Result<bool, rusqlite::Error> {
+    let count: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
+        params![table],
+        |row| row.get(0),
+    )?;
+    Ok(count > 0)
+}
+
+fn table_columns(conn: &Connection, table: &str) -> Result<HashSet<String>, rusqlite::Error> {
+    let sql = format!("PRAGMA table_info({})", table);
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map(params![], |row| row.get::<_, String>(1))?;
+    let mut cols = HashSet::new();
+    for col in rows {
+        cols.insert(col?);
+    }
+    Ok(cols)
+}
+
+fn ensure_column(
+    conn: &Connection,
+    table: &str,
+    column: &str,
+    definition: &str,
+) -> Result<(), rusqlite::Error> {
+    let cols = table_columns(conn, table)?;
+    if !cols.contains(column) {
+        let sql = format!("ALTER TABLE {} ADD COLUMN {} {}", table, column, definition);
+        conn.execute(&sql, params![])?;
+    }
+    Ok(())
+}
+
 impl Database {
     pub fn new() -> Result<Self, rusqlite::Error> {
         let conn = Connection::open("asociacion.db")?;
@@ -30,6 +64,7 @@ impl Database {
     }
 
     fn init_schema(&mut self) -> Result<(), rusqlite::Error> {
+        self.conn.execute_batch("PRAGMA foreign_keys = ON;")?;
         self.conn.execute_batch(SCHEMA)?;
         let _ = self.conn.execute(
             "ALTER TABLE socios ADD COLUMN periodicidad_cuota INTEGER NOT NULL DEFAULT 1",
@@ -53,7 +88,126 @@ impl Database {
                 "instancias_organismos"
             ],
         )?;
+        self.run_migrations_v020()?;
         Ok(())
+    }
+
+    fn run_migrations_v020(&self) -> Result<(), rusqlite::Error> {
+        self.conn.execute_batch(
+            "
+            CREATE TABLE IF NOT EXISTS contadores_recibos (
+                ejercicio INTEGER PRIMARY KEY,
+                ultimo_numero INTEGER NOT NULL DEFAULT 0
+            );
+            ",
+        )?;
+
+        if table_exists(&self.conn, "cuotas")? {
+            ensure_column(&self.conn, "cuotas", "numero_recibo", "TEXT")?;
+            ensure_column(&self.conn, "cuotas", "fecha_emision_recibo", "TEXT")?;
+            ensure_column(&self.conn, "cuotas", "ruta_recibo_pdf", "TEXT")?;
+            self.conn.execute_batch(
+                "
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_cuotas_numero_recibo
+                    ON cuotas(numero_recibo)
+                    WHERE numero_recibo IS NOT NULL;
+                ",
+            )?;
+        }
+
+        if table_exists(&self.conn, "instancias")? {
+            ensure_column(
+                &self.conn,
+                "instancias",
+                "estado",
+                "TEXT NOT NULL DEFAULT 'Presentada'",
+            )?;
+            ensure_column(&self.conn, "instancias", "ejercicio", "INTEGER")?;
+            ensure_column(&self.conn, "instancias", "expediente_ref", "TEXT")?;
+
+            self.conn.execute_batch(
+                "
+                UPDATE instancias
+                SET ejercicio = CAST(substr(fecha_envio, 1, 4) AS INTEGER)
+                WHERE ejercicio IS NULL
+                  AND fecha_envio IS NOT NULL
+                  AND length(fecha_envio) >= 4;
+
+                CREATE INDEX IF NOT EXISTS idx_instancias_estado_ejercicio
+                    ON instancias(estado, ejercicio);
+                ",
+            )?;
+        }
+
+        self.conn.execute_batch(
+            "
+            CREATE TABLE IF NOT EXISTS etiquetas_instancia (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                nombre TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                color TEXT
+            );
+
+            CREATE TABLE IF NOT EXISTS instancia_etiquetas (
+                instancia_id INTEGER NOT NULL,
+                etiqueta_id INTEGER NOT NULL,
+                PRIMARY KEY (instancia_id, etiqueta_id),
+                FOREIGN KEY (instancia_id) REFERENCES instancias(id) ON DELETE CASCADE,
+                FOREIGN KEY (etiqueta_id) REFERENCES etiquetas_instancia(id) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS instancia_eventos (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                instancia_id INTEGER NOT NULL,
+                fecha TEXT NOT NULL,
+                tipo TEXT NOT NULL,
+                resumen TEXT NOT NULL,
+                ruta_adjunto_pdf TEXT,
+                creado_en TEXT NOT NULL DEFAULT (datetime('now')),
+                FOREIGN KEY (instancia_id) REFERENCES instancias(id) ON DELETE CASCADE
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_instancia_eventos_instancia
+                ON instancia_eventos(instancia_id, fecha DESC);
+
+            CREATE TABLE IF NOT EXISTS informes_emitidos (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                tipo TEXT NOT NULL,
+                ejercicio INTEGER,
+                proyecto_id INTEGER,
+                formato TEXT NOT NULL,
+                ruta_archivo TEXT,
+                generado_en TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_informes_emitidos_fecha
+                ON informes_emitidos(generado_en DESC);
+            ",
+        )?;
+
+        Ok(())
+    }
+
+    pub fn asignar_numero_recibo(&self, ejercicio: i32) -> Result<String, rusqlite::Error> {
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute(
+            "INSERT INTO contadores_recibos (ejercicio, ultimo_numero)
+             VALUES (?1, 0)
+             ON CONFLICT(ejercicio) DO NOTHING",
+            params![ejercicio],
+        )?;
+        tx.execute(
+            "UPDATE contadores_recibos
+             SET ultimo_numero = ultimo_numero + 1
+             WHERE ejercicio = ?1",
+            params![ejercicio],
+        )?;
+        let numero: i64 = tx.query_row(
+            "SELECT ultimo_numero FROM contadores_recibos WHERE ejercicio = ?1",
+            params![ejercicio],
+            |row| row.get(0),
+        )?;
+        tx.commit()?;
+        Ok(format!("REC-{}-{:04}", ejercicio, numero))
     }
 
     pub fn crear_backup(&self, ruta_destino: &str) -> Result<(), rusqlite::Error> {
@@ -303,7 +457,10 @@ impl Database {
 
     pub fn list_cuotas_pendientes(&self) -> Result<Vec<Cuota>, rusqlite::Error> {
         let mut stmt = self.conn.prepare(
-            "SELECT id, socio_id, socio_nombre, importe, mes, año, fecha_pago, estado, referencia_bancaria, forma_pago FROM cuotas WHERE estado = 'Pendiente'",
+            "SELECT id, socio_id, socio_nombre, importe, mes, año, fecha_pago, estado,
+                    referencia_bancaria, forma_pago, numero_recibo, fecha_emision_recibo, ruta_recibo_pdf
+             FROM cuotas
+             WHERE estado = 'Pendiente'",
         )?;
         let rows = stmt.query_map(params![], |row| {
             Ok(Cuota {
@@ -326,15 +483,29 @@ impl Database {
                     "Tarjeta" => FormaPago::Tarjeta,
                     _ => FormaPago::Transferencia,
                 },
+                numero_recibo: row.get(10)?,
+                fecha_emision_recibo: row.get(11)?,
+                ruta_recibo_pdf: row.get(12)?,
             })
         })?;
         rows.collect()
     }
 
     pub fn pagar_cuota(&self, cuota_id: i64, fecha_pago: &str) -> Result<(), rusqlite::Error> {
+        let anio_pago: i32 = fecha_pago
+            .split('-')
+            .next()
+            .and_then(|s| s.trim().parse::<i32>().ok())
+            .unwrap_or(2026);
+        let numero_recibo = self.asignar_numero_recibo(anio_pago)?;
         self.conn.execute(
-            "UPDATE cuotas SET estado = 'Pagada', fecha_pago = ?2 WHERE id = ?1",
-            params![cuota_id, fecha_pago],
+            "UPDATE cuotas
+             SET estado = 'Pagada',
+                 fecha_pago = ?2,
+                 numero_recibo = COALESCE(numero_recibo, ?3),
+                 fecha_emision_recibo = COALESCE(fecha_emision_recibo, ?2)
+             WHERE id = ?1",
+            params![cuota_id, fecha_pago, numero_recibo],
         )?;
         Ok(())
     }
@@ -758,6 +929,24 @@ impl Database {
         Ok(destino.to_string_lossy().to_string())
     }
 
+    fn cargar_etiquetas_por_instancia(&self) -> Result<HashMap<i64, Vec<String>>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT ie.instancia_id, e.nombre
+             FROM instancia_etiquetas ie
+             INNER JOIN etiquetas_instancia e ON e.id = ie.etiqueta_id
+             ORDER BY e.nombre ASC",
+        )?;
+        let rows = stmt.query_map(params![], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+        })?;
+        let mut mapa: HashMap<i64, Vec<String>> = HashMap::new();
+        for row in rows {
+            let (instancia_id, nombre) = row?;
+            mapa.entry(instancia_id).or_default().push(nombre);
+        }
+        Ok(mapa)
+    }
+
     pub fn insert_instancia(
         &self,
         instancia: &InstanciaOrganismo,
@@ -804,14 +993,24 @@ impl Database {
         } else {
             5
         };
+        let estado_limpio = clean_opt_string(&instancia.estado)
+            .unwrap_or_else(|| "Presentada".to_string());
+        let ejercicio_calc = instancia.ejercicio.or_else(|| {
+            instancia
+                .fecha_envio
+                .split('-')
+                .next()
+                .and_then(|s| s.trim().parse::<i32>().ok())
+        });
+        let expediente_limpio = clean_opt_option_string(&instancia.expediente_ref);
 
         self.conn
             .execute(
                 "INSERT INTO instancias (
                     organismo, fecha_envio, asunto, descripcion,
                     es_transparencia, plazo_dias, dias_aviso, fecha_limite_transparencia,
-                    directorio_ref, pdf_nombre, pdf_ruta
-                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                    directorio_ref, pdf_nombre, pdf_ruta, estado, ejercicio, expediente_ref
+                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
                 params![
                     instancia.organismo.trim(),
                     instancia.fecha_envio.trim(),
@@ -824,11 +1023,47 @@ impl Database {
                     dir_ref,
                     pdf_nombre_guardado,
                     pdf_ruta_guardada,
+                    estado_limpio,
+                    ejercicio_calc,
+                    expediente_limpio,
                 ],
             )
             .map_err(|e| format!("Error guardando instancia en SQLite: {}", e))?;
 
         let id = self.conn.last_insert_rowid();
+        let mut etiquetas_guardadas = Vec::new();
+        for raw_tag in &instancia.etiquetas {
+            let tag = raw_tag.trim();
+            if tag.is_empty() {
+                continue;
+            }
+            self.conn
+                .execute(
+                    "INSERT INTO etiquetas_instancia (nombre, color) VALUES (?1, NULL)
+                     ON CONFLICT(nombre) DO NOTHING",
+                    params![tag],
+                )
+                .map_err(|e| format!("Error guardando etiqueta '{}': {}", tag, e))?;
+            let etiqueta_id: i64 = self
+                .conn
+                .query_row(
+                    "SELECT id FROM etiquetas_instancia WHERE nombre = ?1 COLLATE NOCASE",
+                    params![tag],
+                    |row| row.get(0),
+                )
+                .map_err(|e| format!("Error consultando etiqueta '{}': {}", tag, e))?;
+            self.conn
+                .execute(
+                    "INSERT OR IGNORE INTO instancia_etiquetas (instancia_id, etiqueta_id)
+                     VALUES (?1, ?2)",
+                    params![id, etiqueta_id],
+                )
+                .map_err(|e| format!("Error asociando etiqueta a instancia: {}", e))?;
+            if !etiquetas_guardadas.iter().any(|e: &String| e.eq_ignore_ascii_case(tag)) {
+                etiquetas_guardadas.push(tag.to_string());
+            }
+        }
+
         Ok(InstanciaOrganismo {
             id,
             organismo: instancia.organismo.trim().to_string(),
@@ -842,21 +1077,27 @@ impl Database {
             directorio_ref: dir_ref,
             pdf_nombre: pdf_nombre_guardado,
             pdf_ruta: pdf_ruta_guardada,
+            estado: estado_limpio,
+            ejercicio: ejercicio_calc,
+            expediente_ref: expediente_limpio,
+            etiquetas: etiquetas_guardadas,
         })
     }
 
     pub fn list_instancias(&self) -> Result<Vec<InstanciaOrganismo>, rusqlite::Error> {
+        let mut etiquetas_map = self.cargar_etiquetas_por_instancia()?;
         let mut stmt = self.conn.prepare(
             "SELECT id, organismo, fecha_envio, asunto, descripcion,
                     es_transparencia, plazo_dias, dias_aviso, fecha_limite_transparencia,
-                    directorio_ref, pdf_nombre, pdf_ruta
+                    directorio_ref, pdf_nombre, pdf_ruta, estado, ejercicio, expediente_ref
              FROM instancias
              ORDER BY fecha_envio DESC, id DESC",
         )?;
 
         let rows = stmt.query_map(params![], |row| {
+            let id: i64 = row.get(0)?;
             Ok(InstanciaOrganismo {
-                id: row.get(0)?,
+                id,
                 organismo: row.get::<_, Option<String>>(1)?.unwrap_or_default(),
                 fecha_envio: row.get::<_, Option<String>>(2)?.unwrap_or_default(),
                 asunto: row.get::<_, Option<String>>(3)?.unwrap_or_default(),
@@ -871,6 +1112,13 @@ impl Database {
                     .unwrap_or_else(|| "instancias_organismos".to_string()),
                 pdf_nombre: row.get(10)?,
                 pdf_ruta: row.get(11)?,
+                estado: row
+                    .get::<_, Option<String>>(12)?
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or_else(|| "Presentada".to_string()),
+                ejercicio: row.get(13)?,
+                expediente_ref: row.get(14)?,
+                etiquetas: etiquetas_map.remove(&id).unwrap_or_default(),
             })
         })?;
 
@@ -1059,6 +1307,275 @@ impl Database {
         )?;
         Ok(())
     }
+	pub fn list_etiquetas_instancia(&self) -> Result<Vec<EtiquetaInstancia>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, nombre, color FROM etiquetas_instancia ORDER BY nombre ASC",
+        )?;
+        let rows = stmt.query_map(params![], |row| {
+            Ok(EtiquetaInstancia {
+                id: row.get(0)?,
+                nombre: row.get(1)?,
+                color: row.get(2)?,
+            })
+        })?;
+        rows.collect()
+    }
+
+    pub fn actualizar_instancia_estado_y_etiquetas(
+        &self,
+        instancia_id: i64,
+        estado: &str,
+        expediente_ref: Option<&str>,
+        etiquetas: &[String],
+    ) -> Result<(), String> {
+        let estado_limpio = clean_opt_string(estado).unwrap_or_else(|| "Presentada".to_string());
+        let exp_limpio = expediente_ref.and_then(clean_opt_string);
+
+        self.conn
+            .execute(
+                "UPDATE instancias
+                 SET estado = ?1, expediente_ref = ?2
+                 WHERE id = ?3",
+                params![estado_limpio, exp_limpio, instancia_id],
+            )
+            .map_err(|e| format!("Error actualizando instancia: {}", e))?;
+
+        self.conn
+            .execute(
+                "DELETE FROM instancia_etiquetas WHERE instancia_id = ?1",
+                params![instancia_id],
+            )
+            .map_err(|e| format!("Error limpiando etiquetas de instancia: {}", e))?;
+
+        for raw_tag in etiquetas {
+            let tag = raw_tag.trim();
+            if tag.is_empty() {
+                continue;
+            }
+            self.conn
+                .execute(
+                    "INSERT INTO etiquetas_instancia (nombre, color) VALUES (?1, NULL)
+                     ON CONFLICT(nombre) DO NOTHING",
+                    params![tag],
+                )
+                .map_err(|e| format!("Error guardando etiqueta '{}': {}", tag, e))?;
+
+            let etiqueta_id: i64 = self
+                .conn
+                .query_row(
+                    "SELECT id FROM etiquetas_instancia WHERE nombre = ?1 COLLATE NOCASE",
+                    params![tag],
+                    |row| row.get(0),
+                )
+                .map_err(|e| format!("Error consultando etiqueta '{}': {}", tag, e))?;
+
+            self.conn
+                .execute(
+                    "INSERT OR IGNORE INTO instancia_etiquetas (instancia_id, etiqueta_id)
+                     VALUES (?1, ?2)",
+                    params![instancia_id, etiqueta_id],
+                )
+                .map_err(|e| format!("Error vinculando etiqueta: {}", e))?;
+        }
+
+        Ok(())
+    }
+
+    pub fn list_instancia_eventos(
+        &self,
+        instancia_id: i64,
+    ) -> Result<Vec<InstanciaEvento>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, instancia_id, fecha, tipo, resumen, ruta_adjunto_pdf, creado_en
+             FROM instancia_eventos
+             WHERE instancia_id = ?1
+             ORDER BY fecha DESC, id DESC",
+        )?;
+        let rows = stmt.query_map(params![instancia_id], |row| {
+            Ok(InstanciaEvento {
+                id: row.get(0)?,
+                instancia_id: row.get(1)?,
+                fecha: row.get(2)?,
+                tipo: row.get(3)?,
+                resumen: row.get(4)?,
+                ruta_adjunto_pdf: row.get(5)?,
+                creado_en: row.get(6)?,
+            })
+        })?;
+        rows.collect()
+    }
+
+    pub fn insert_instancia_evento(
+        &self,
+        instancia_id: i64,
+        fecha: &str,
+        tipo: &str,
+        resumen: &str,
+        pdf_bytes: Option<&[u8]>,
+        pdf_nombre: Option<&str>,
+    ) -> Result<InstanciaEvento, String> {
+        let tipo_limpio = clean_opt_string(tipo).unwrap_or_else(|| "nota".to_string());
+        let resumen_limpio = resumen.trim().to_string();
+        if resumen_limpio.is_empty() {
+            return Err("El resumen del evento no puede estar vacío".to_string());
+        }
+
+        let ruta_adjunto = if let Some(bytes) = pdf_bytes {
+            let cfg_dir = self
+                .get_configuracion()
+                .map(|c| c.directorio_instancias_pdf)
+                .unwrap_or_else(|_| "instancias_organismos".to_string());
+            let nombre = pdf_nombre
+                .and_then(clean_opt_string)
+                .unwrap_or_else(|| format!("evento_instancia_{}.pdf", instancia_id));
+            Some(self.guardar_pdf_en_directorio_con_defecto(
+                &cfg_dir,
+                "instancias_organismos",
+                &nombre,
+                bytes,
+            )?)
+        } else {
+            None
+        };
+
+        self.conn
+            .execute(
+                "INSERT INTO instancia_eventos (instancia_id, fecha, tipo, resumen, ruta_adjunto_pdf)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![
+                    instancia_id,
+                    fecha.trim(),
+                    tipo_limpio,
+                    resumen_limpio,
+                    ruta_adjunto
+                ],
+            )
+            .map_err(|e| format!("Error guardando evento de instancia: {}", e))?;
+
+        let id = self.conn.last_insert_rowid();
+        let creado_en: String = self
+            .conn
+            .query_row(
+                "SELECT creado_en FROM instancia_eventos WHERE id = ?1",
+                params![id],
+                |row| row.get(0),
+            )
+            .unwrap_or_default();
+
+        Ok(InstanciaEvento {
+            id,
+            instancia_id,
+            fecha: fecha.trim().to_string(),
+            tipo: tipo_limpio,
+            resumen: resumen_limpio,
+            ruta_adjunto_pdf: ruta_adjunto,
+            creado_en,
+        })
+    }
+
+    pub fn delete_instancia_evento(&self, evento_id: i64) -> Result<(), rusqlite::Error> {
+        self.conn.execute(
+            "DELETE FROM instancia_eventos WHERE id = ?1",
+            params![evento_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn obtener_cuota_para_recibo(
+        &self,
+        cuota_id: i64,
+    ) -> Result<Cuota, rusqlite::Error> {
+        self.conn.query_row(
+            "SELECT id, socio_id, socio_nombre, importe, mes, año, fecha_pago, estado,
+                    referencia_bancaria, forma_pago, numero_recibo, fecha_emision_recibo, ruta_recibo_pdf
+             FROM cuotas WHERE id = ?1",
+            params![cuota_id],
+            |row| {
+                Ok(Cuota {
+                    id: row.get(0)?,
+                    socio_id: row.get(1)?,
+                    socio_nombre: row.get(2)?,
+                    importe: row.get(3)?,
+                    mes: row.get(4)?,
+                    año: row.get(5)?,
+                    fecha_pago: row.get(6)?,
+                    estado: match row.get::<_, String>(7)?.as_str() {
+                        "Pagada" => EstadoCuota::Pagada,
+                        "Atrasada" => EstadoCuota::Atrasada,
+                        _ => EstadoCuota::Pendiente,
+                    },
+                    referencia_bancaria: row.get(8)?,
+                    forma_pago: match row.get::<_, String>(9)?.as_str() {
+                        "Efectivo" => FormaPago::Efectivo,
+                        "Bizum" => FormaPago::Bizum,
+                        "Tarjeta" => FormaPago::Tarjeta,
+                        _ => FormaPago::Transferencia,
+                    },
+                    numero_recibo: row.get(10)?,
+                    fecha_emision_recibo: row.get(11)?,
+                    ruta_recibo_pdf: row.get(12)?,
+                })
+            },
+        )
+    }
+
+    pub fn guardar_recibo_cuota(
+        &self,
+        cuota_id: i64,
+        numero_recibo: &str,
+        fecha_emision: &str,
+        ruta_pdf: &str,
+    ) -> Result<(), rusqlite::Error> {
+        self.conn.execute(
+            "UPDATE cuotas
+             SET estado = 'Pagada',
+                 fecha_pago = COALESCE(fecha_pago, ?2),
+                 numero_recibo = COALESCE(numero_recibo, ?1),
+                 fecha_emision_recibo = ?2,
+                 ruta_recibo_pdf = ?3
+             WHERE id = ?4",
+            params![numero_recibo, fecha_emision, ruta_pdf, cuota_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn registrar_informe_emitido(
+        &self,
+        tipo: &str,
+        ejercicio: Option<i32>,
+        proyecto_id: Option<i64>,
+        formato: &str,
+        ruta_archivo: Option<&str>,
+    ) -> Result<(), rusqlite::Error> {
+        self.conn.execute(
+            "INSERT INTO informes_emitidos (tipo, ejercicio, proyecto_id, formato, ruta_archivo)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![tipo, ejercicio, proyecto_id, formato, ruta_archivo],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_informes_emitidos(&self) -> Result<Vec<InformeEmitido>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, tipo, ejercicio, proyecto_id, formato, ruta_archivo, generado_en
+             FROM informes_emitidos
+             ORDER BY generado_en DESC, id DESC
+             LIMIT 100",
+        )?;
+        let rows = stmt.query_map(params![], |row| {
+            Ok(InformeEmitido {
+                id: row.get(0)?,
+                tipo: row.get(1)?,
+                ejercicio: row.get(2)?,
+                proyecto_id: row.get(3)?,
+                formato: row.get(4)?,
+                ruta_archivo: row.get(5)?,
+                generado_en: row.get(6)?,
+            })
+        })?;
+        rows.collect()
+    }
+	
 }
 
 const SCHEMA: &str = r#"
@@ -1113,6 +1630,9 @@ CREATE TABLE IF NOT EXISTS cuotas (
     estado TEXT NOT NULL,
     referencia_bancaria TEXT,
     forma_pago TEXT,
+    numero_recibo TEXT,
+    fecha_emision_recibo TEXT,
+    ruta_recibo_pdf TEXT,
     FOREIGN KEY (socio_id) REFERENCES socios(id)
 );
 
@@ -1193,7 +1713,10 @@ CREATE TABLE IF NOT EXISTS instancias (
     fecha_limite_transparencia TEXT,
     directorio_ref TEXT NOT NULL DEFAULT 'instancias_organismos',
     pdf_nombre TEXT,
-    pdf_ruta TEXT
+    pdf_ruta TEXT,
+    estado TEXT NOT NULL DEFAULT 'Presentada',
+    ejercicio INTEGER,
+    expediente_ref TEXT
 );
 
 CREATE TABLE IF NOT EXISTS actas (
