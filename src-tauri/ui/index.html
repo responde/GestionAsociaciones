@@ -1,1613 +1,1737 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="es">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Gestión de Asociaciones</title>
+  <title>Gestión de Asociación</title>
   <style>
     :root {
-      --bg: #f4f6f9;
+      --bg: #f4f6f8;
       --card: #ffffff;
-      --sidebar-bg: #111827;
-      --sidebar-text: #e5e7eb;
-      --sidebar-muted: #9ca3af;
-      --sidebar-hover: #1f2937;
-      --text: #1f2937;
-      --muted: #6b7280;
-      --primary: #1d4ed8;
-      --primary-hover: #1e40af;
-      --border: #d1d5db;
-      --badge-bg: #e5e7eb;
-      --ok-bg: #dcfce7;
-      --ok-text: #166534;
-      --warn-bg: #fef3c7;
-      --warn-text: #92400e;
+      --text: #18222f;
+      --muted: #5c6b7a;
+      --primary: #1f5fa5;
+      --primary-hover: #174a82;
+      --danger: #b42318;
+      --ok: #067647;
+      --border: #d9e1e8;
     }
-
     * { box-sizing: border-box; }
-
     body {
       margin: 0;
       font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
       background: var(--bg);
       color: var(--text);
     }
-
-    .app-shell { display: flex; min-height: 100vh; }
-
-    .sidebar {
-      width: 250px;
-      flex-shrink: 0;
-      background: var(--sidebar-bg);
-      color: var(--sidebar-text);
-      display: flex;
-      flex-direction: column;
-      padding: 1rem 0.75rem;
-      position: sticky;
-      top: 0;
-      height: 100vh;
-      overflow-y: auto;
-    }
-
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 0.7rem;
-      padding: 0.35rem 0.5rem 1rem;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-      margin-bottom: 0.85rem;
-    }
-
-    .brand-badge {
-      width: 42px;
-      height: 42px;
-      border-radius: 10px;
-      background: var(--primary);
-      color: #fff;
-      display: grid;
-      place-items: center;
-      font-weight: 700;
-      overflow: hidden;
-      flex-shrink: 0;
-    }
-
-    .brand-badge img { width: 100%; height: 100%; object-fit: cover; }
-    .brand h1 { margin: 0; font-size: 1rem; color: #fff; }
-    .brand p { margin: 0.1rem 0 0; font-size: 0.78rem; color: var(--sidebar-muted); }
-
-    nav.side-nav { display: flex; flex-direction: column; gap: 0.3rem; }
-    nav.side-nav button {
-      width: 100%;
-      text-align: left;
-      border: 1px solid transparent;
-      background: transparent;
-      color: var(--sidebar-text);
-      padding: 0.62rem 0.8rem;
-      border-radius: 8px;
-      cursor: pointer;
-      font-size: 0.92rem;
-      font-weight: 500;
-    }
-    nav.side-nav button:hover { background: var(--sidebar-hover); }
-    nav.side-nav button.active { background: var(--primary); color: #fff; border-color: var(--primary); }
-
-    .content-area { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-
-    .topbar {
+    header {
       background: var(--card);
       border-bottom: 1px solid var(--border);
-      padding: 0.75rem 1.25rem;
+      padding: 0.9rem 1.4rem;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 0.75rem;
-      position: sticky;
-      top: 0;
-      z-index: 5;
+      gap: 1rem;
     }
-
-    .topbar-left { display: flex; align-items: center; gap: 0.75rem; min-width: 0; }
-    #btnToggleMenu { display: none; }
-
-    .status-msg {
-      font-size: 0.88rem;
-      color: var(--primary);
-      white-space: nowrap;
+    .brand { display: flex; align-items: center; gap: 0.75rem; }
+    .brand-badge {
+      width: 40px; height: 40px; border-radius: 10px;
+      background: var(--primary); color: #fff;
+      display: grid; place-items: center; font-weight: 700;
       overflow: hidden;
-      text-overflow: ellipsis;
     }
-
-    main { max-width: 1240px; width: 100%; margin: 1.15rem auto; padding: 0 1.25rem 2.5rem; }
-    .tab-panel { display: none; }
-    .tab-panel.active { display: block; }
-
+    .brand-badge img {
+      width: 100%; height: 100%; object-fit: cover; display: block;
+    }
+    .logo-preview-box {
+      width: 64px; height: 64px; border-radius: 10px;
+      border: 1px solid var(--border); background: #f8fafc;
+      display: grid; place-items: center; overflow: hidden;
+      font-weight: 700; color: var(--primary);
+    }
+    .logo-preview-box img {
+      width: 100%; height: 100%; object-fit: cover; display: block;
+    }
+    .layout {
+      display: grid;
+      grid-template-columns: 220px 1fr;
+      min-height: calc(100vh - 68px);
+    }
+    nav {
+      background: var(--card);
+      border-right: 1px solid var(--border);
+      padding: 0.75rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.3rem;
+    }
+    nav button {
+      text-align: left;
+      background: transparent;
+      border: 0;
+      padding: 0.6rem 0.8rem;
+      border-radius: 8px;
+      cursor: pointer;
+      color: var(--text);
+      font-weight: 500;
+    }
+    nav button.active { background: #e8f0fa; color: var(--primary); font-weight: 700; }
+    main { padding: 1.2rem; display: flex; flex-direction: column; gap: 1rem; }
     .card {
       background: var(--card);
       border: 1px solid var(--border);
       border-radius: 12px;
-      padding: 1.05rem 1.2rem;
+      padding: 1rem 1.2rem;
       margin-bottom: 1rem;
     }
-    .card h2, .card h3, .card h4, .card h5 { margin-top: 0; }
-
-    .grid-kpis {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-      gap: 0.75rem;
-      margin-bottom: 1rem;
-    }
-    .kpi { background: #f9fafb; border: 1px solid var(--border); border-radius: 10px; padding: 0.8rem 0.95rem; }
-    .kpi .label { font-size: 0.8rem; color: var(--muted); }
-    .kpi .val { font-size: 1.25rem; font-weight: 700; margin-top: 0.2rem; }
-
-    .row { display: flex; gap: 0.55rem; flex-wrap: wrap; align-items: end; margin-bottom: 0.75rem; }
-    label { display: flex; flex-direction: column; gap: 0.22rem; font-size: 0.82rem; color: var(--muted); }
-    label.inline { flex-direction: row; align-items: center; gap: 0.4rem; color: var(--text); padding-bottom: 0.45rem; }
-
-    input, select, textarea, button {
-      font: inherit;
-      padding: 0.45rem 0.62rem;
-      border-radius: 8px;
+    .row { display: flex; flex-wrap: wrap; gap: 0.65rem; align-items: end; margin-bottom: 0.75rem; }
+    label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.85rem; color: var(--muted); }
+    label.inline { flex-direction: row; align-items: center; gap: 0.4rem; }
+    input, select, textarea {
       border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.5rem 0.65rem;
+      font-size: 0.92rem;
       color: var(--text);
       background: #fff;
+      font-family: inherit;
     }
-    textarea { min-height: 76px; resize: vertical; }
-    button { cursor: pointer; }
-    button.primary { background: var(--primary); color: #fff; border-color: var(--primary); font-weight: 600; }
+    button {
+      border: 1px solid var(--border);
+      background: #fff;
+      color: var(--text);
+      border-radius: 8px;
+      padding: 0.5rem 0.8rem;
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 0.88rem;
+    }
+    button.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
     button.primary:hover { background: var(--primary-hover); }
-    button.danger { background: #fee2e2; color: #991b1b; border-color: #fecaca; }
-
+    button.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
     .table-wrap { overflow-x: auto; }
-    table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
-    th, td { border-bottom: 1px solid var(--border); padding: 0.5rem 0.45rem; text-align: left; vertical-align: top; }
-    th { color: var(--muted); font-weight: 600; }
-
-    .badge { display: inline-block; background: var(--badge-bg); color: var(--text); padding: 0.14rem 0.46rem; border-radius: 999px; font-size: 0.76rem; margin-right: 0.22rem; margin-bottom: 0.15rem; }
-    .badge.ok { background: var(--ok-bg); color: var(--ok-text); }
-    .badge.warn { background: var(--warn-bg); color: var(--warn-text); }
-    .muted { color: var(--muted); font-size: 0.86rem; }
-    code { background: #f3f4f6; padding: 0.1rem 0.32rem; border-radius: 4px; font-size: 0.8rem; word-break: break-all; }
-
-    @media (max-width: 900px) {
-      #btnToggleMenu { display: inline-block; }
-      .sidebar { position: fixed; left: -270px; top: 0; z-index: 20; transition: left 0.2s ease; }
-      .sidebar.open { left: 0; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+    th, td { border-bottom: 1px solid var(--border); padding: 0.55rem 0.6rem; text-align: left; vertical-align: top; }
+    th { color: var(--muted); font-size: 0.8rem; text-transform: uppercase; }
+    .muted { color: var(--muted); font-size: 0.85rem; }
+    .err { color: var(--danger); font-weight: 600; }
+    .badge {
+      display: inline-block; padding: 0.15rem 0.5rem; border-radius: 999px;
+      font-size: 0.76rem; font-weight: 700; background: #eef2f6; color: var(--text);
+    }
+    .badge.ok { background: #ecfdf3; color: var(--ok); }
+    .badge.danger { background: #fef3f2; color: var(--danger); }
+    .view { display: none; }
+    .view.active { display: block; }
+    pre.preview {
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.85rem;
+      white-space: pre-wrap;
+      font-size: 0.86rem;
+      max-height: 360px;
+      overflow: auto;
     }
   </style>
 </head>
 <body>
-  <div class="app-shell">
-    <aside class="sidebar" id="sidebar">
-      <div class="brand">
-        <div class="brand-badge" id="brandBadge">GA</div>
-        <div>
-          <h1 id="brandTitle">Gestor Asociación</h1>
-          <p id="brandSubtitle">Socios, Actas e Instancias</p>
-        </div>
+  <header>
+    <div class="brand">
+      <div class="brand-badge" id="brandBadge">GA</div>
+      <div>
+        <strong id="brandTitle">Gestor Asociación</strong>
+        <div class="muted" id="brandSubtitle">Socios, Actas e Instancias</div>
       </div>
-
-      <nav class="side-nav" id="mainNav">
-        <button type="button" class="active" data-tab="tab-socios">Socios y Familiares</button>
-        <button type="button" data-tab="tab-cuotas">Cuotas y Recibos</button>
-        <button type="button" data-tab="tab-contabilidad">Contabilidad</button>
-        <button type="button" data-tab="tab-bancos">Bancos</button>
-        <button type="button" data-tab="tab-proyectos">Proyectos</button>
-        <button type="button" data-tab="tab-activos">Activos y Préstamos</button>
-        <button type="button" data-tab="tab-instancias">Instancias</button>
-        <button type="button" data-tab="tab-actas">Actas y Comunicados</button>
-        <button type="button" data-tab="tab-informes">Informes CSV</button>
-        <button type="button" data-tab="tab-config">Configuración y Backup</button>
-      </nav>
-    </aside>
-
-    <div class="content-area">
-      <div class="topbar">
-        <div class="topbar-left">
-          <button type="button" id="btnToggleMenu">☰ Menú</button>
-          <strong id="seccionActivaTitulo">Socios y Familiares</strong>
-        </div>
-        <div id="globalStatus" class="status-msg"></div>
-      </div>
-
-      <main>
-        <!-- 1. SOCIOS Y FAMILIARES -->
-        <section id="tab-socios" class="tab-panel active">
-          <div class="card">
-            <h2>Alta de socio</h2>
-            <form id="formSocio">
-              <div class="row">
-                <label>Nombre <input id="socioNombre" required /></label>
-                <label>Apellidos <input id="socioApellidos" required /></label>
-                <label>DNI <input id="socioDni" /></label>
-                <label>Email <input id="socioEmail" type="email" /></label>
-                <label>Teléfono <input id="socioTelefono" /></label>
-                <label style="min-width:14rem;">Dirección <input id="socioDireccion" /></label>
-                <label>Fecha alta <input id="socioFechaAlta" type="date" required /></label>
-                <label>Cuota mensual (€) <input id="socioCuota" type="number" step="0.01" value="10" required /></label>
-                <label>
-                  Periodicidad
-                  <select id="socioPeriodicidad">
-                    <option value="1">Mensual (1)</option>
-                    <option value="2">Semestral / Anual (2)</option>
-                  </select>
-                </label>
-                <label>
-                  Estado
-                  <select id="socioEstado">
-                    <option value="Activo">Activo</option>
-                    <option value="Inactivo">Inactivo</option>
-                    <option value="Suspension">Suspensión</option>
-                  </select>
-                </label>
-                <label class="inline"><input id="socioEsFamilia" type="checkbox" checked /> Familiar</label>
-                <button type="submit" class="primary">Guardar socio</button>
-              </div>
-            </form>
-          </div>
-
-          <div class="card">
-            <div class="row">
-              <h2 style="margin-right:auto;">Listado de socios</h2>
-              <input id="buscarSocio" placeholder="Filtrar por nombre, DNI o email..." />
-              <button type="button" id="btnRecargarSocios">Actualizar</button>
-            </div>
-            <div class="table-wrap">
-              <table id="tablaSocios">
-                <thead>
-                  <tr>
-                    <th>ID</th><th>Nombre y apellidos</th><th>DNI</th><th>Contacto</th>
-                    <th>Alta</th><th>Cuota</th><th>Estado</th><th>Acciones</th>
-                  </tr>
-                </thead>
-                <tbody></tbody>
-              </table>
-            </div>
-          </div>
-
-          <div class="card" id="panelFamiliares" style="display:none;">
-            <h3 id="tituloFamiliares">Familiares del socio</h3>
-            <form id="formFamiliar" class="row">
-              <label>Nombre <input id="famNombre" required /></label>
-              <label>Apellido 1 <input id="famApellido1" required /></label>
-              <label>Apellido 2 <input id="famApellido2" /></label>
-              <label>Relación <input id="famRelacion" value="Hijo/a" /></label>
-              <label>DNI <input id="famDni" /></label>
-              <label>Nacimiento <input id="famNacimiento" type="date" /></label>
-              <label class="inline"><input id="famActivo" type="checkbox" checked /> Activo</label>
-              <button type="submit" class="primary">Añadir familiar</button>
-            </form>
-            <div class="table-wrap">
-              <table id="tablaFamiliares">
-                <thead>
-                  <tr><th>ID</th><th>Nombre</th><th>Relación</th><th>DNI</th><th>Nacimiento</th><th>Estado</th></tr>
-                </thead>
-                <tbody></tbody>
-              </table>
-            </div>
-          </div>
-        </section>
-
-        <!-- 2. CUOTAS Y RECIBOS -->
-        <section id="tab-cuotas" class="tab-panel">
-          <div class="card">
-            <h2>Cuotas pendientes y emisión de recibos correlativos</h2>
-            <div class="row">
-              <label>Fecha de pago / emisión <input id="fechaPagoCuota" type="date" /></label>
-              <button type="button" id="btnRecargarCuotas">Actualizar cuotas</button>
-            </div>
-            <div class="table-wrap">
-              <table id="tablaCuotas">
-                <thead>
-                  <tr>
-                    <th>ID</th><th>Socio</th><th>Periodo</th><th>Importe</th>
-                    <th>Forma pago</th><th>Estado</th><th>Recibo</th><th>Acciones</th>
-                  </tr>
-                </thead>
-                <tbody></tbody>
-              </table>
-            </div>
-          </div>
-        </section>
-
-        <!-- 3. CONTABILIDAD -->
-        <section id="tab-contabilidad" class="tab-panel">
-          <div class="grid-kpis">
-            <div class="kpi"><div class="label">Activo total (bancos)</div><div class="val" id="kpiActivo">0,00 €</div></div>
-            <div class="kpi"><div class="label">Pasivo total</div><div class="val" id="kpiPasivo">0,00 €</div></div>
-            <div class="kpi"><div class="label">Patrimonio neto</div><div class="val" id="kpiPatrimonio">0,00 €</div></div>
-          </div>
-
-          <div class="card">
-            <h2>Nueva partida contable</h2>
-            <form id="formPartida" class="row">
-              <label>Fecha <input id="partidaFecha" type="date" required /></label>
-              <label>
-                Tipo
-                <select id="partidaTipo">
-                  <option value="Ingreso">Ingreso</option>
-                  <option value="Gasto">Gasto</option>
-                </select>
-              </label>
-              <label style="flex:1;min-width:14rem;">Descripción <input id="partidaDesc" required /></label>
-              <label>Importe (€) <input id="partidaImporte" type="number" step="0.01" required /></label>
-              <label>Referencia <input id="partidaRef" /></label>
-              <label>
-                Proyecto
-                <select id="partidaProyecto"><option value="">Sin proyecto</option></select>
-              </label>
-              <button type="submit" class="primary">Registrar partida</button>
-            </form>
-          </div>
-
-          <div class="card">
-            <h3>Partidas registradas</h3>
-            <div class="table-wrap">
-              <table id="tablaPartidas">
-                <thead>
-                  <tr><th>Fecha</th><th>Tipo</th><th>Descripción</th><th>Proyecto</th><th>Ref.</th><th>Importe</th></tr>
-                </thead>
-                <tbody></tbody>
-              </table>
-            </div>
-          </div>
-
-          <div class="card">
-            <h3>Resumen anual</h3>
-            <div class="table-wrap">
-              <table id="tablaResumenAnual">
-                <thead>
-                  <tr><th>Año</th><th>Ingresos partidas</th><th>Gastos partidas</th><th>Cuotas cobradas</th><th>Resultado neto</th></tr>
-                </thead>
-                <tbody></tbody>
-              </table>
-            </div>
-          </div>
-
-          <div class="card">
-            <h3>Ejecución presupuestaria por proyecto</h3>
-            <div class="table-wrap">
-              <table id="tablaEjecucionProyectos">
-                <thead>
-                  <tr><th>Proyecto</th><th>Presupuesto</th><th>Ingresos</th><th>Gastos</th><th>Saldo</th><th>% Ejecutado</th></tr>
-                </thead>
-                <tbody></tbody>
-              </table>
-            </div>
-          </div>
-        </section>
-
-        <!-- 4. BANCOS (CSV + NORMA 43 + CONCILIACIÓN) -->
-        <section id="tab-bancos" class="tab-panel">
-          <div class="card">
-            <h2>Importar extracto bancario (CSV o Norma 43)</h2>
-            <div class="row">
-              <label>
-                Formato
-                <select id="formatoBanco">
-                  <option value="auto">Detectar automáticamente</option>
-                  <option value="n43">Norma 43 (Cuaderno 43)</option>
-                  <option value="csv">CSV</option>
-                </select>
-              </label>
-              <input id="archivoBancoCsv" type="file" accept=".csv,.txt,.c43,.n43,text/csv,text/plain" />
-              <button type="button" class="primary" id="btnImportarBanco">Importar extracto</button>
-              <button type="button" id="btnRecargarBancos">Actualizar</button>
-            </div>
-            <textarea id="textoBancoCsv" placeholder="Pega aquí un CSV (fecha;concepto;importe;tipo;ordenante) o el contenido de un fichero Norma 43..."></textarea>
-            <p id="resumenBancoCsv" class="muted"></p>
-          </div>
-
-          <div class="card">
-            <div class="row">
-              <h3 style="margin-right:auto;">Movimientos bancarios y asignación de socio</h3>
-              <select id="filtroConciliacion">
-                <option value="">Todos</option>
-                <option value="sin_asignar">Sin asignar</option>
-                <option value="coincidencia_sugerida">Coincidencia sugerida</option>
-                <option value="asignado">Asignado</option>
-              </select>
-            </div>
-            <div class="table-wrap">
-              <table id="tablaBancos">
-                <thead>
-                  <tr>
-                    <th>Fecha</th><th>Concepto / Ordenante</th><th>Tipo</th><th>Importe</th>
-                    <th>Estado</th><th>Socio asignado</th><th>Recordar</th>
-                  </tr>
-                </thead>
-                <tbody></tbody>
-              </table>
-            </div>
-          </div>
-        </section>
-
-        <!-- 5. PROYECTOS -->
-        <section id="tab-proyectos" class="tab-panel">
-          <div class="card">
-            <h2>Nuevo proyecto</h2>
-            <form id="formProyecto" class="row">
-              <label>Nombre <input id="proyNombre" required /></label>
-              <label style="flex:1;min-width:14rem;">Descripción <input id="proyDesc" /></label>
-              <label>Inicio <input id="proyInicio" type="date" required /></label>
-              <label>Fin <input id="proyFin" type="date" /></label>
-              <label>Presupuesto (€) <input id="proyPresupuesto" type="number" step="0.01" value="0" required /></label>
-              <button type="submit" class="primary">Crear proyecto</button>
-            </form>
-          </div>
-
-          <div class="card">
-            <h3>Proyectos y participantes</h3>
-            <div class="table-wrap">
-              <table id="tablaProyectos">
-                <thead>
-                  <tr><th>ID</th><th>Nombre</th><th>Inicio</th><th>Estado</th><th>Presupuesto</th><th>Acciones</th></tr>
-                </thead>
-                <tbody></tbody>
-              </table>
-            </div>
-          </div>
-
-          <div class="card" id="panelParticipantes" style="display:none;">
-            <h3 id="tituloParticipantes">Participantes del proyecto</h3>
-            <form id="formParticipante" class="row">
-              <label>ID persona <input id="partPersonaId" type="number" value="1" required /></label>
-              <label>Nombre <input id="partNombre" required /></label>
-              <label>Rol <input id="partRol" value="Colaborador" /></label>
-              <label>Aportación (€) <input id="partAportacion" type="number" step="0.01" value="0" /></label>
-              <label class="inline"><input id="partEsSocio" type="checkbox" checked /> Es socio</label>
-              <button type="submit" class="primary">Añadir participante</button>
-            </form>
-            <div class="table-wrap">
-              <table id="tablaParticipantes">
-                <thead><tr><th>Nombre</th><th>Socio</th><th>Rol</th><th>Aportación</th></tr></thead>
-                <tbody></tbody>
-              </table>
-            </div>
-          </div>
-        </section>
-
-        <!-- 6. ACTIVOS Y PRÉSTAMOS -->
-        <section id="tab-activos" class="tab-panel">
-          <div class="card">
-            <h2>Inventario de activos</h2>
-            <form id="formActivo" class="row">
-              <label>Nombre <input id="activoNombre" required /></label>
-              <label>Descripción <input id="activoDesc" /></label>
-              <label>
-                Tipo
-                <select id="activoTipo">
-                  <option value="Material">Material</option>
-                  <option value="Inmueble">Inmueble</option>
-                  <option value="Equipo">Equipo</option>
-                  <option value="Vehiculo">Vehículo</option>
-                  <option value="Otro">Otro</option>
-                </select>
-              </label>
-              <label>Valor compra (€) <input id="activoValor" type="number" step="0.01" required /></label>
-              <label>Fecha compra <input id="activoFecha" type="date" required /></label>
-              <label>Estado <input id="activoEstado" value="Disponible" /></label>
-              <button type="submit" class="primary">Guardar activo</button>
-            </form>
-            <div class="table-wrap">
-              <table id="tablaActivos">
-                <thead><tr><th>ID</th><th>Nombre</th><th>Tipo</th><th>Valor</th><th>Fecha</th><th>Estado</th></tr></thead>
-                <tbody></tbody>
-              </table>
-            </div>
-          </div>
-
-          <div class="card">
-            <h2>Préstamos de activos</h2>
-            <form id="formPrestamo" class="row">
-              <label>Activo <select id="prestamoActivo"></select></label>
-              <label>Prestatario <input id="prestamoNombre" required /></label>
-              <label>ID prestatario <input id="prestamoPersonaId" type="number" value="0" /></label>
-              <label>Fecha préstamo <input id="prestamoFecha" type="date" required /></label>
-              <label>Notas <input id="prestamoNotas" /></label>
-              <button type="submit" class="primary">Registrar préstamo</button>
-            </form>
-            <div class="table-wrap">
-              <table id="tablaPrestamos">
-                <thead><tr><th>ID</th><th>Activo</th><th>Prestatario</th><th>Fecha</th><th>Devolución</th><th>Estado</th><th>Acciones</th></tr></thead>
-                <tbody></tbody>
-              </table>
-            </div>
-          </div>
-        </section>
-
-        <!-- 7. INSTANCIAS -->
-        <section id="tab-instancias" class="tab-panel">
-          <div class="card">
-            <h2>Nueva instancia a organismo</h2>
-            <form id="formInstancia">
-              <div class="row">
-                <label>Organismo <input id="instOrganismo" required /></label>
-                <label>Fecha envío <input id="instFecha" type="date" required /></label>
-                <label style="flex:1;min-width:14rem;">Asunto <input id="instAsunto" required /></label>
-                <label>Ref. expediente <input id="instExpediente" /></label>
-                <label>
-                  Estado inicial
-                  <select id="instEstado">
-                    <option value="Borrador">Borrador</option>
-                    <option value="Presentada" selected>Presentada</option>
-                    <option value="En trámite">En trámite</option>
-                    <option value="Subsanación">Subsanación</option>
-                    <option value="Resuelta favorable">Resuelta favorable</option>
-                    <option value="Desestimada">Desestimada</option>
-                    <option value="Silencio / Vencida">Silencio / Vencida</option>
-                  </select>
-                </label>
-                <label>Etiquetas (coma) <input id="instEtiquetas" placeholder="transparencia, ayto" /></label>
-                <label class="inline"><input id="instTransparencia" type="checkbox" /> Transparencia</label>
-                <label>Plazo (días) <input id="instPlazo" type="number" value="30" style="width:6rem;" /></label>
-                <label>Aviso (días) <input id="instAviso" type="number" value="5" style="width:6rem;" /></label>
-                <label>PDF <input id="instPdf" type="file" accept="application/pdf" /></label>
-                <button type="submit" class="primary">Guardar instancia</button>
-              </div>
-              <label>Descripción <textarea id="instDescripcion"></textarea></label>
-            </form>
-          </div>
-
-          <div class="card">
-            <h2>Filtros y listado de instancias</h2>
-            <div class="row">
-              <input id="filtroOrganismo" placeholder="Organismo..." />
-              <input id="filtroEjercicio" type="number" placeholder="Ejercicio (ej. 2026)" style="width:10rem;" />
-              <select id="filtroEstado">
-                <option value="">Todos los estados</option>
-                <option value="Borrador">Borrador</option>
-                <option value="Presentada">Presentada</option>
-                <option value="En trámite">En trámite</option>
-                <option value="Subsanación">Subsanación</option>
-                <option value="Resuelta favorable">Resuelta favorable</option>
-                <option value="Desestimada">Desestimada</option>
-                <option value="Silencio / Vencida">Silencio / Vencida</option>
-              </select>
-              <select id="filtroEtiqueta"><option value="">Todas las etiquetas</option></select>
-              <button type="button" id="btnRecargarInstancias">Actualizar</button>
-            </div>
-            <div class="table-wrap">
-              <table id="tablaInstancias">
-                <thead>
-                  <tr>
-                    <th>ID</th><th>Fecha</th><th>Ejercicio</th><th>Organismo</th>
-                    <th>Asunto</th><th>Estado</th><th>Etiquetas</th><th>Expediente</th><th>Acciones</th>
-                  </tr>
-                </thead>
-                <tbody></tbody>
-              </table>
-            </div>
-          </div>
-
-          <div id="detalleInstanciaV020" class="card" style="display:none;">
-            <h3 id="tituloInstanciaActiva">Expediente</h3>
-            <div class="row">
-              <label>
-                Estado
-                <select id="instEstadoEdit">
-                  <option value="Borrador">Borrador</option>
-                  <option value="Presentada">Presentada</option>
-                  <option value="En trámite">En trámite</option>
-                  <option value="Subsanación">Subsanación</option>
-                  <option value="Resuelta favorable">Resuelta favorable</option>
-                  <option value="Desestimada">Desestimada</option>
-                  <option value="Silencio / Vencida">Silencio / Vencida</option>
-                </select>
-              </label>
-              <label>Ref. expediente <input id="instExpedienteEdit" /></label>
-              <label style="flex:1;min-width:14rem;">Etiquetas (coma) <input id="instEtiquetasEdit" /></label>
-              <button type="button" class="primary" id="btnGuardarMetaInstancia">Guardar estado y etiquetas</button>
-            </div>
-
-            <h4>Historial de respuestas, alegaciones y subsanaciones</h4>
-            <ul id="listaEventosInstancia"></ul>
-
-            <form id="formEventoInstancia" class="row">
-              <label>Fecha <input id="eventoFecha" type="date" required /></label>
-              <label>
-                Tipo
-                <select id="eventoTipo">
-                  <option value="respuesta">Respuesta</option>
-                  <option value="subsanacion">Subsanación</option>
-                  <option value="alegacion">Alegación</option>
-                  <option value="prorroga">Prórroga</option>
-                  <option value="resolucion">Resolución</option>
-                  <option value="nota">Nota interna</option>
-                </select>
-              </label>
-              <label style="flex:1;min-width:14rem;">Resumen <input id="eventoResumen" required /></label>
-              <label>Adjunto PDF <input id="eventoPdf" type="file" accept="application/pdf" /></label>
-              <button type="submit" class="primary">Añadir evento</button>
-            </form>
-          </div>
-        </section>
-
-        <!-- 8. ACTAS Y COMUNICADOS -->
-        <section id="tab-actas" class="tab-panel">
-          <div class="card">
-            <h2>Nueva acta</h2>
-            <form id="formActa">
-              <div class="row">
-                <label style="flex:1;min-width:14rem;">Título <input id="actaTitulo" required /></label>
-                <label>Tipo <input id="actaTipo" value="Asamblea General" /></label>
-                <label>Fecha <input id="actaFecha" type="date" required /></label>
-                <label>PDF <input id="actaPdf" type="file" accept="application/pdf" /></label>
-                <button type="submit" class="primary">Guardar acta</button>
-              </div>
-              <div class="row">
-                <label style="flex:1;">Asistentes <textarea id="actaAsistentes"></textarea></label>
-                <label style="flex:1;">Acuerdos <textarea id="actaAcuerdos"></textarea></label>
-              </div>
-            </form>
-            <div class="table-wrap">
-              <table id="tablaActas">
-                <thead><tr><th>ID</th><th>Fecha</th><th>Título</th><th>Tipo</th><th>PDF</th><th>Acciones</th></tr></thead>
-                <tbody></tbody>
-              </table>
-            </div>
-          </div>
-
-          <div class="card">
-            <h2>Comunicados</h2>
-            <form id="formComunicado">
-              <div class="row">
-                <label style="flex:1;min-width:14rem;">Asunto <input id="comAsunto" required /></label>
-                <label>Fecha <input id="comFecha" type="date" required /></label>
-                <label>Canal <input id="comCanal" value="Correo electrónico" /></label>
-                <label>Acta vinculada <select id="comActa"><option value="">Ninguna</option></select></label>
-                <button type="submit" class="primary">Enviar/guardar comunicado</button>
-              </div>
-              <label>Mensaje <textarea id="comMensaje" required></textarea></label>
-            </form>
-            <div class="table-wrap">
-              <table id="tablaComunicados">
-                <thead><tr><th>Fecha</th><th>Asunto</th><th>Canal</th><th>Acta</th><th>Acciones</th></tr></thead>
-                <tbody></tbody>
-              </table>
-            </div>
-          </div>
-        </section>
-
-        <!-- 9. INFORMES CSV -->
-        <section id="tab-informes" class="tab-panel">
-          <div class="card">
-            <h2>Exportación de informes CSV (UTF-8 BOM para Excel)</h2>
-            <div class="row">
-              <label>
-                Tipo de informe
-                <select id="csvTipo">
-                  <option value="morosos_cuotas">Cuotas pendientes / morosos</option>
-                  <option value="balance_anual">Balance anual</option>
-                  <option value="proyectos">Ejecución de proyectos</option>
-                  <option value="instancias">Instancias y expedientes</option>
-                </select>
-              </label>
-              <label>Ejercicio <input id="csvEjercicio" type="number" placeholder="2026" style="width:8rem;" /></label>
-              <label>ID proyecto <input id="csvProyectoId" type="number" placeholder="1" style="width:8rem;" /></label>
-              <label style="flex:1;min-width:16rem;">Ruta destino CSV <input id="csvRuta" placeholder="C:\Users\david\Desktop\informe_2026.csv" /></label>
-              <button type="button" class="primary" id="btnExportarCsv">Exportar CSV</button>
-            </div>
-            <p id="csvEstado" class="muted"></p>
-          </div>
-
-          <div class="card">
-            <h3>Informes emitidos recientemente</h3>
-            <div class="table-wrap">
-              <table id="tablaInformesEmitidos">
-                <thead><tr><th>Fecha</th><th>Tipo</th><th>Ejercicio</th><th>Formato</th><th>Archivo</th></tr></thead>
-                <tbody></tbody>
-              </table>
-            </div>
-          </div>
-        </section>
-
-        <!-- 10. CONFIGURACIÓN Y BACKUP -->
-        <section id="tab-config" class="tab-panel">
-          <div class="card">
-            <h2>Configuración de la asociación</h2>
-            <form id="formConfig">
-              <div class="row">
-                <label style="flex:1;">Nombre <input id="cfgNombre" required /></label>
-                <label style="flex:1;">Subtítulo <input id="cfgSubtitulo" /></label>
-                <label>
-                  Tipo icono
-                  <select id="cfgIconoTipo">
-                    <option value="texto">Texto</option>
-                    <option value="imagen">Imagen</option>
-                  </select>
-                </label>
-                <label>Siglas / valor <input id="cfgIconoValor" value="GA" style="width:7rem;" /></label>
-                <label>Imagen icono <input id="cfgIconoFile" type="file" accept="image/*" /></label>
-              </div>
-              <div class="row">
-                <label style="flex:1;">Directorio actas PDF <input id="cfgDirActas" /></label>
-                <label style="flex:1;">Directorio instancias PDF <input id="cfgDirInstancias" /></label>
-                <button type="submit" class="primary">Guardar configuración</button>
-              </div>
-            </form>
-          </div>
-
-          <div class="card">
-            <h2>Copias de seguridad y mantenimiento SQLite</h2>
-            <div class="row">
-              <label style="flex:1;min-width:16rem;">Ruta backup (.db o .zip) <input id="rutaBackup" placeholder="C:\Users\david\Desktop\backup_asociacion.db" /></label>
-              <button type="button" id="btnCrearBackupDb">Backup DB (VACUUM INTO)</button>
-              <button type="button" class="primary" id="btnCrearBackupZip">Backup ZIP (DB + Actas)</button>
-              <button type="button" id="btnRestaurarBackup">Restaurar DB</button>
-              <button type="button" id="btnDesfragmentar">Desfragmentar DB</button>
-            </div>
-            <p id="backupEstado" class="muted"></p>
-          </div>
-        </section>
-      </main>
     </div>
+    <span id="globalStatus" class="muted">Listo</span>
+  </header>
+
+  <div class="layout">
+    <nav id="menu">
+      <button type="button" data-view="configuracion" class="active">Configuración</button>
+      <button type="button" data-view="socios">Socios</button>
+      <button type="button" data-view="cuotas">Cuotas</button>
+      <button type="button" data-view="contabilidad">Contabilidad</button>
+      <button type="button" data-view="bancos">Bancos</button>
+      <button type="button" data-view="proyectos">Proyectos</button>
+      <button type="button" data-view="activos">Activos</button>
+      <button type="button" data-view="instancias">Instancias</button>
+      <button type="button" data-view="actas">Actas y Comunicados</button>
+      <button type="button" data-view="informes">Informes</button>
+      <button type="button" data-view="backups">Backups y DB</button>
+    </nav>
+
+    <main>
+      <!-- CONFIGURACIÓN -->
+      <section id="view-configuracion" class="view active">
+        <div class="card">
+          <h2>Configuración de la asociación</h2>
+          <form id="formConfig">
+            <div class="row">
+              <label style="flex:1;min-width:14rem;">Nombre <input id="cfgNombre" required /></label>
+              <label style="flex:1;min-width:14rem;">Subtítulo <input id="cfgSubtitulo" /></label>
+              <label>Siglas/Icono <input id="cfgIcono" maxlength="6" /></label>
+              <label>Logo/Icono (opcional) <input id="cfgIconoFile" type="file" accept="image/*" /></label>
+              <div class="logo-preview-box" id="cfgLogoPreview" title="Vista previa del logo">GA</div>
+            </div>
+            <div class="row">
+              <label style="flex:1;min-width:14rem;">Directorio PDFs Actas <input id="cfgDirActas" /></label>
+              <label style="flex:1;min-width:14rem;">Directorio PDFs Instancias <input id="cfgDirInstancias" /></label>
+              <button type="submit" class="primary">Guardar configuración</button>
+            </div>
+          </form>
+          <p id="cfgEstado" class="muted"></p>
+        </div>
+      </section>
+
+      <!-- SOCIOS (ALTA + EDICIÓN COMPLETA) -->
+      <section id="view-socios" class="view">
+        <div class="card" id="cardFormSocio">
+          <h2 id="tituloFormSocio">Nuevo socio</h2>
+          <form id="formSocio">
+            <input type="hidden" id="socioEditId" value="" />
+            <div class="row">
+              <label>Nombre <input id="socioNombre" required /></label>
+              <label>Apellidos <input id="socioApellidos" required /></label>
+              <label>DNI <input id="socioDni" /></label>
+              <label>Email <input id="socioEmail" type="email" /></label>
+              <label>Teléfono <input id="socioTelefono" /></label>
+            </div>
+            <div class="row">
+              <label style="flex:1;min-width:16rem;">Dirección <input id="socioDireccion" /></label>
+              <label>Fecha alta <input id="socioFechaAlta" type="date" required /></label>
+              <label>Fecha baja <input id="socioFechaBaja" type="date" /></label>
+              <label>Cuota mensual <input id="socioCuota" type="number" step="0.01" value="0" required /></label>
+              <label>Periodicidad
+                <select id="socioPeriodicidad">
+                  <option value="1">Mensual</option>
+                  <option value="2">Trimestral/Semestral (2)</option>
+                </select>
+              </label>
+              <label>Estado
+                <select id="socioEstado">
+                  <option value="Activo">Activo</option>
+                  <option value="Inactivo">Inactivo</option>
+                  <option value="Suspension">Suspension</option>
+                </select>
+              </label>
+            </div>
+            <div class="row">
+              <label style="flex:1;min-width:14rem;">Motivo estado <input id="socioMotivo" /></label>
+              <label>RGPD fecha <input id="socioRgpdFecha" type="date" /></label>
+              <label>RGPD versión <input id="socioRgpdVersion" placeholder="v1.0" /></label>
+              <label class="inline"><input type="checkbox" id="socioEsFamilia" checked /> Unidad familiar</label>
+            </div>
+            <div class="row">
+              <button type="submit" class="primary" id="btnGuardarSocio">Guardar socio</button>
+              <button type="button" id="btnCancelarEdicionSocio" style="display:none;">Cancelar edición</button>
+            </div>
+          </form>
+          <p id="socioEstadoMsg" class="muted"></p>
+        </div>
+
+        <div class="card">
+          <h2>Listado de socios</h2>
+          <div class="table-wrap">
+            <table id="tablaSocios">
+              <thead>
+                <tr>
+                  <th>ID</th><th>Apellidos, Nombre</th><th>DNI</th><th>Contacto</th><th>Cuota</th><th>Estado</th><th>RGPD</th><th>Acciones</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- CUOTAS -->
+      <section id="view-cuotas" class="view">
+        <div class="card">
+          <h2>Cuotas pendientes</h2>
+          <div class="row">
+            <label>Mes <input id="cuotaMes" type="number" min="1" max="12" /></label>
+            <label>Año <input id="cuotaAno" type="number" min="2000" max="2100" /></label>
+            <button type="button" class="primary" id="btnGenerarCuotas">Generar cuotas periodo</button>
+            <button type="button" id="btnRefrescarCuotas">Refrescar</button>
+          </div>
+          <div class="table-wrap">
+            <table id="tablaCuotas">
+              <thead>
+                <tr><th>ID</th><th>Socio</th><th>Periodo</th><th>Importe</th><th>Estado</th><th>Recibo</th><th>Acciones</th></tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <p id="cuotasEstado" class="muted"></p>
+        </div>
+      </section>
+
+      <!-- CONTABILIDAD -->
+      <section id="view-contabilidad" class="view">
+        <div class="card">
+          <h2>Balance y partidas</h2>
+          <p id="balanceTexto" class="muted">Sin cargar</p>
+          <form id="formPartida" class="row">
+            <label>Fecha <input id="partidaFecha" type="date" required /></label>
+            <label style="flex:1;min-width:14rem;">Descripción <input id="partidaDesc" required /></label>
+            <label>Importe <input id="partidaImporte" type="number" step="0.01" required /></label>
+            <label>Tipo
+              <select id="partidaTipo">
+                <option value="Ingreso">Ingreso</option>
+                <option value="Gasto">Gasto</option>
+              </select>
+            </label>
+            <label>Proyecto (opcional)
+              <select id="partidaProyecto">
+                <option value="">-- Sin proyecto --</option>
+              </select>
+            </label>
+            <label>Referencia <input id="partidaRef" /></label>
+            <button type="submit" class="primary">Añadir partida</button>
+          </form>
+          <div class="table-wrap">
+            <table id="tablaPartidas">
+              <thead><tr><th>Fecha</th><th>Descripción</th><th>Tipo</th><th>Importe</th><th>Proyecto</th><th>Ref</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- BANCOS -->
+      <section id="view-bancos" class="view">
+        <div class="card">
+          <h2>Movimientos bancarios</h2>
+          <div class="row">
+            <label style="flex:1;min-width:18rem;">Pegar CSV o Norma 43
+              <textarea id="bancoContenido" rows="3" placeholder="fecha;concepto;importe;tipo"></textarea>
+            </label>
+            <button type="button" class="primary" id="btnImportarBanco">Importar</button>
+          </div>
+          <div class="table-wrap">
+            <table id="tablaBancos">
+              <thead><tr><th>Fecha</th><th>Concepto</th><th>Tipo</th><th>Importe</th><th>Socio</th><th>Estado</th><th>Acciones</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <p id="bancoEstado" class="muted"></p>
+        </div>
+
+        <div class="card" id="cardConciliacion" style="display:none;">
+          <h3>Conciliación de movimiento <span id="concilMovLabel" class="muted"></span></h3>
+          <input type="hidden" id="concilMovId" value="" />
+          <div class="row">
+            <label style="flex:1;min-width:16rem;">Socio
+              <select id="concilSocioSelect">
+                <option value="">-- Sin asignar --</option>
+              </select>
+            </label>
+            <label style="flex:1;min-width:16rem;">Cuota pendiente (opcional)
+              <select id="concilCuotaSelect">
+                <option value="">-- Solo asignar socio --</option>
+              </select>
+            </label>
+            <label class="inline"><input type="checkbox" id="concilGuardarAlias" checked /> Guardar alias</label>
+          </div>
+          <div class="row">
+            <button type="button" class="primary" id="btnGuardarAsignacion">Asignar socio</button>
+            <button type="button" class="primary" id="btnConciliarCuota">Conciliar con cuota</button>
+            <button type="button" id="btnIgnorarMov">Ignorar movimiento</button>
+            <button type="button" id="btnCerrarConcil">Cerrar</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- PROYECTOS -->
+      <section id="view-proyectos" class="view">
+        <div class="card">
+          <h2>Proyectos</h2>
+          <form id="formProyecto" class="row">
+            <label style="flex:1;min-width:12rem;">Nombre <input id="proyNombre" required /></label>
+            <label>Inicio <input id="proyInicio" type="date" required /></label>
+            <label>Presupuesto <input id="proyPresupuesto" type="number" step="0.01" value="0" required /></label>
+            <button type="submit" class="primary">Crear proyecto</button>
+          </form>
+          <div class="table-wrap">
+            <table id="tablaProyectos">
+              <thead><tr><th>ID</th><th>Proyecto</th><th>Presupuesto</th><th>Ingresos</th><th>Gastos</th><th>Saldo</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ACTIVOS -->
+      <section id="view-activos" class="view">
+        <div class="card">
+          <h2>Activos</h2>
+          <form id="formActivo" class="row">
+            <label style="flex:1;min-width:12rem;">Nombre <input id="activoNombre" required /></label>
+            <label>Tipo
+              <select id="activoTipo">
+                <option value="Material">Material</option>
+                <option value="Equipo">Equipo</option>
+                <option value="Inmueble">Inmueble</option>
+                <option value="Vehiculo">Vehiculo</option>
+                <option value="Otro">Otro</option>
+              </select>
+            </label>
+            <label>Valor <input id="activoValor" type="number" step="0.01" value="0" required /></label>
+            <label>Fecha <input id="activoFecha" type="date" required /></label>
+            <button type="submit" class="primary">Añadir activo</button>
+          </form>
+          <div class="table-wrap">
+            <table id="tablaActivos">
+              <thead><tr><th>ID</th><th>Nombre</th><th>Tipo</th><th>Valor</th><th>Estado</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Préstamos de activos</h2>
+          <form id="formPrestamo" class="row">
+            <label style="flex:1;min-width:12rem;">Activo
+              <select id="prestamoActivoId" required></select>
+            </label>
+            <label style="flex:1;min-width:12rem;">Prestatario (socio)
+              <select id="prestamoSocioId">
+                <option value="">-- Externo / Manual --</option>
+              </select>
+            </label>
+            <label style="flex:1;min-width:12rem;">Nombre prestatario <input id="prestamoNombre" required /></label>
+            <label>Fecha préstamo <input id="prestamoFecha" type="date" required /></label>
+            <label style="flex:1;min-width:12rem;">Notas <input id="prestamoNotas" /></label>
+            <button type="submit" class="primary">Registrar préstamo</button>
+          </form>
+          <div class="table-wrap">
+            <table id="tablaPrestamos">
+              <thead><tr><th>ID</th><th>Activo</th><th>Prestatario</th><th>Fecha</th><th>Devolución</th><th>Estado</th><th>Acciones</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <p id="prestamoEstado" class="muted"></p>
+        </div>
+      </section>
+
+      <!-- INSTANCIAS -->
+      <section id="view-instancias" class="view">
+        <div class="card">
+          <h2>Instancias a organismos</h2>
+          <form id="formInstancia" class="row">
+            <label>Organismo <input id="instOrg" required /></label>
+            <label>Fecha <input id="instFecha" type="date" required /></label>
+            <label style="flex:1;min-width:14rem;">Asunto <input id="instAsunto" required /></label>
+            <label class="inline"><input type="checkbox" id="instTransparencia" /> Transparencia</label>
+            <label>Plazo (días) <input id="instPlazoDias" type="number" min="1" value="30" style="width:6.5rem;" /></label>
+            <label>Aviso (días) <input id="instDiasAviso" type="number" min="0" value="5" style="width:6.5rem;" /></label>
+            <label>Fecha límite <input id="instFechaLimite" type="date" /></label>
+            <label style="min-width:14rem;">PDF (opcional) <input id="instPdfFile" type="file" accept="application/pdf,.pdf" /></label>
+            <button type="submit" class="primary">Registrar instancia</button>
+          </form>
+          <p id="instPlazoResumen" class="muted"></p>
+          <div class="table-wrap">
+            <table id="tablaInstancias">
+              <thead><tr><th>Fecha</th><th>Organismo</th><th>Asunto</th><th>Plazo / Transparencia</th><th>Estado</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ACTAS Y COMUNICADOS -->
+      <section id="view-actas" class="view">
+        <div class="card">
+          <h2>Actas y subida de PDF</h2>
+          <form id="formActa">
+            <div class="row">
+              <label style="flex:1;min-width:12rem;">Título <input id="actaTitulo" required /></label>
+              <label>Tipo <input id="actaTipo" value="Asamblea General" /></label>
+              <label>Fecha <input id="actaFecha" type="date" required /></label>
+              <label style="flex:1;min-width:14rem;">PDF del acta (opcional)
+                <input id="actaPdfFile" type="file" accept="application/pdf,.pdf" />
+              </label>
+            </div>
+            <div class="row">
+              <label style="flex:1;min-width:14rem;">Asistentes <input id="actaAsistentes" placeholder="Junta directiva, socios..." /></label>
+              <label style="flex:1;min-width:18rem;">Acuerdos <textarea id="actaAcuerdos" rows="2" placeholder="Resumen de acuerdos adoptados"></textarea></label>
+            </div>
+            <div class="row">
+              <button type="submit" class="primary">Guardar acta</button>
+              <span id="actaPdfNombrePreview" class="muted">Sin PDF adjunto</span>
+            </div>
+          </form>
+          <p id="actaEstado" class="muted"></p>
+
+          <div class="table-wrap">
+            <table id="tablaActas">
+              <thead><tr><th>Fecha</th><th>Título</th><th>Tipo</th><th>Asistentes / Acuerdos</th><th>PDF</th><th>Acciones</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Comunicados</h2>
+          <form id="formComunicado" class="row">
+            <label style="flex:1;min-width:12rem;">Asunto <input id="comAsunto" required /></label>
+            <label>Fecha <input id="comFecha" type="date" required /></label>
+            <label style="flex:1;min-width:16rem;">Contenido <input id="comCuerpo" required /></label>
+            <button type="submit" class="primary">Añadir comunicado</button>
+          </form>
+          <div class="table-wrap">
+            <table id="tablaComunicados">
+              <thead><tr><th>Fecha</th><th>Asunto</th><th>Contenido</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- INFORMES -->
+      <section id="view-informes" class="view">
+        <div class="card">
+          <h2>Generar y seleccionar informes</h2>
+          <div class="row">
+            <label style="min-width:14rem;">
+              Tipo de informe
+              <select id="informeTipo">
+                <option value="socios">Listado de socios</option>
+                <option value="cuotas">Estado de cuotas</option>
+                <option value="balance">Balance contable</option>
+                <option value="proyectos">Ejecución de proyectos</option>
+                <option value="activos">Inventario de activos</option>
+                <option value="instancias">Registro de instancias</option>
+                <option value="transparencia">Transparencia y RGPD</option>
+              </select>
+            </label>
+            <label>
+              Formato
+              <select id="informeFormato">
+                <option value="html">HTML</option>
+                <option value="csv">CSV</option>
+                <option value="txt">TXT</option>
+              </select>
+            </label>
+            <label style="flex:1;min-width:16rem;">
+              Ruta de salida (opcional)
+              <input id="informeRuta" placeholder="(Automática si se deja vacía)" />
+            </label>
+            <button type="button" class="primary" id="btnGenerarInforme">Generar informe</button>
+            <button type="button" id="btnRefrescarInformes">Refrescar historial</button>
+          </div>
+          <p id="informeEstado" class="muted"></p>
+
+          <div class="row">
+            <label style="flex:1;min-width:18rem;">
+              Informe seleccionado
+              <input id="informeSeleccionadoRuta" readonly placeholder="Selecciona un informe de la tabla inferior" />
+            </label>
+            <button type="button" id="btnAbrirInforme">Ver / Vista previa</button>
+            <button type="button" class="danger" id="btnBorrarInforme">Borrar registro</button>
+          </div>
+          <pre id="informeVistaPrevia" class="preview" style="display:none;"></pre>
+        </div>
+
+        <div class="card">
+          <h2>Informes emitidos</h2>
+          <div class="table-wrap">
+            <table id="tablaInformes">
+              <thead>
+                <tr><th>ID</th><th>Fecha</th><th>Tipo</th><th>Formato</th><th>Archivo</th><th>Acciones</th></tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- BACKUPS Y DB -->
+      <section id="view-backups" class="view">
+        <div class="card">
+          <h2>Copias de seguridad y mantenimiento SQLite</h2>
+          <div class="row">
+            <label style="flex:1;min-width:16rem;">
+              Carpeta de backups
+              <input id="carpetaBackups" placeholder="(Por defecto: carpeta backups de la app)" />
+            </label>
+            <button type="button" id="btnRefrescarBackups">Listar backups</button>
+          </div>
+          <div class="row">
+            <label style="flex:1;min-width:16rem;">
+              Ruta backup seleccionada (.db o .zip)
+              <input id="rutaBackup" placeholder="backup_asociacion.db" />
+            </label>
+            <button type="button" id="btnCrearBackupDb">Backup DB (VACUUM INTO)</button>
+            <button type="button" class="primary" id="btnCrearBackupZip">Backup ZIP (DB + Actas)</button>
+            <button type="button" id="btnRestaurarBackup">Restaurar</button>
+            <button type="button" id="btnDesfragmentar">Desfragmentar DB</button>
+          </div>
+          <p id="backupEstado" class="muted"></p>
+          <div class="table-wrap">
+            <table id="tablaBackups">
+              <thead>
+                <tr>
+                  <th>Archivo</th><th>Tipo</th><th>Tamaño</th><th>Fecha</th><th>Estado</th><th>Acciones</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
   </div>
 
   <script>
-    const tauriInvoke = (cmd, payload = {}) => {
-      const invokeFn = window.__TAURI__?.core?.invoke || window.__TAURI__?.invoke;
-      if (!invokeFn) return Promise.reject(new Error("API de Tauri no disponible."));
-      return invokeFn(cmd, payload);
-    };
+    let configActual = null;
+    let sociosCache = [];
+    let proyectosCache = [];
+    let activosCache = [];
+    let bancosCache = [];
+    let actasCache = [];
+    let comunicadosCache = [];
+    let informesCache = [];
+    let informeSeleccionado = null;
 
-    const escapeHtml = (v) =>
-      String(v ?? "")
+    function hoyIso() {
+      return new Date().toISOString().slice(0, 10);
+    }
+
+    function escapeHtml(v) {
+      return String(v ?? "")
         .replaceAll("&", "&amp;")
         .replaceAll("<", "&lt;")
         .replaceAll(">", "&gt;")
         .replaceAll('"', "&quot;");
+    }
 
-    const todayIso = () => new Date().toISOString().slice(0, 10);
-    const setStatus = (msg) => {
-      const el = document.getElementById("globalStatus");
-      if (el) el.textContent = msg || "";
-    };
+    function setFieldMsg(id, msg, isErr = false) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.textContent = msg;
+      el.className = isErr ? "err" : "muted";
+    }
 
-    const readFileBase64 = (file) =>
-      new Promise((resolve, reject) => {
+    async function tauriInvoke(cmd, args = {}) {
+      const tauri = window.__TAURI__;
+      if (tauri?.core?.invoke) return tauri.core.invoke(cmd, args);
+      if (tauri?.invoke) return tauri.invoke(cmd, args);
+      throw new Error("Tauri invoke no disponible");
+    }
+
+    async function runAction(fn, { okMsg = "", errMsg = "Error", targetId = "globalStatus" } = {}) {
+      try {
+        const res = await fn();
+        if (okMsg) setFieldMsg(targetId, okMsg, false);
+        setFieldMsg("globalStatus", okMsg || "Listo", false);
+        return res;
+      } catch (e) {
+        const msg = `${errMsg}: ${e?.message || e}`;
+        setFieldMsg(targetId, msg, true);
+        setFieldMsg("globalStatus", msg, true);
+        throw e;
+      }
+    }
+
+    function fileToBase64(file) {
+      return new Promise((resolve, reject) => {
         const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result || ""));
-        reader.onerror = () => reject(reader.error);
+        reader.onload = () => {
+          const res = String(reader.result || "");
+          const idx = res.indexOf(",");
+          resolve(idx >= 0 ? res.slice(idx + 1) : res);
+        };
+        reader.onerror = () => reject(reader.error || new Error("Error leyendo archivo"));
         reader.readAsDataURL(file);
       });
+    }
 
-    const readFileText = (file) =>
-      new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result || ""));
-        reader.onerror = () => reject(reader.error);
-        reader.readAsText(file);
-      });
-
-    // Menú lateral
-    const sidebar = document.getElementById("sidebar");
-    document.getElementById("btnToggleMenu")?.addEventListener("click", () => sidebar.classList.toggle("open"));
-
-    document.querySelectorAll("#mainNav button[data-tab]").forEach((btn) => {
+    // Navegación
+    document.querySelectorAll("#menu button[data-view]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        document.querySelectorAll("#mainNav button[data-tab]").forEach((b) => b.classList.remove("active"));
-        document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
-        btn.classList.add("active");
-        document.getElementById(btn.dataset.tab)?.classList.add("active");
-        document.getElementById("seccionActivaTitulo").textContent = btn.textContent.trim();
-        sidebar.classList.remove("open");
+        const view = btn.dataset.view;
+        document.querySelectorAll("#menu button").forEach((b) => b.classList.toggle("active", b === btn));
+        document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${view}`));
       });
     });
 
     // Configuración
-    let configActual = null;
-    async function cargarConfiguracion() {
-      try {
-        const cfg = await tauriInvoke("get_configuracion");
-        configActual = cfg;
-        document.getElementById("brandTitle").textContent = cfg.nombre_asociacion || "Gestor Asociación";
-        document.getElementById("brandSubtitle").textContent = cfg.subtitulo_asociacion || "";
-        const badge = document.getElementById("brandBadge");
-        if (cfg.icono_tipo === "imagen" && cfg.icono_data_url) {
-          badge.innerHTML = `<img src="${escapeHtml(cfg.icono_data_url)}" alt="Logo" />`;
-        } else {
-          badge.textContent = (cfg.icono_valor || "GA").slice(0, 3).toUpperCase();
-        }
-        document.getElementById("cfgNombre").value = cfg.nombre_asociacion || "";
-        document.getElementById("cfgSubtitulo").value = cfg.subtitulo_asociacion || "";
-        document.getElementById("cfgIconoTipo").value = cfg.icono_tipo || "texto";
-        document.getElementById("cfgIconoValor").value = cfg.icono_valor || "GA";
-        document.getElementById("cfgDirActas").value = cfg.directorio_actas_pdf || "actas_asamblea";
-        document.getElementById("cfgDirInstancias").value = cfg.directorio_instancias_pdf || "instancias_organismos";
-      } catch (_) {}
+    let cfgLogoDataUrlPreview = null;
+
+    function esRutaLocalImagen(val) {
+      if (!val || typeof val !== "string") return false;
+      const s = val.trim();
+      return s.startsWith("./") || s.startsWith(".\\") || s.startsWith("/") || /^[a-zA-Z]:[\\/]/.test(s) || /\.(png|jpe?g|gif|webp|svg)$/i.test(s);
     }
 
-    document.getElementById("formConfig")?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const file = document.getElementById("cfgIconoFile").files?.[0];
-      const iconoBase64 = file ? await readFileBase64(file) : null;
-      const iconoExt = file ? file.name.split(".").pop() : null;
-      const cfg = {
+    async function resolverImagenConfig(cfg) {
+      if (!cfg) return null;
+      if (cfg.icono_data_url && String(cfg.icono_data_url).startsWith("data:image/")) {
+        return cfg.icono_data_url;
+      }
+      if (cfg.icono_tipo === "imagen" || esRutaLocalImagen(cfg.icono_valor)) {
+        const ruta = cfg.icono_valor;
+        const dataUrl = await tauriInvoke("leer_icono_config_data_url", { ruta }).catch(() => null);
+        if (dataUrl) return dataUrl;
+        const convertFileSrc = window.__TAURI__?.core?.convertFileSrc || window.__TAURI__?.convertFileSrc;
+        if (convertFileSrc && ruta) return convertFileSrc(ruta);
+      }
+      return null;
+    }
+
+    function pintarLogoEnContenedor(el, dataUrl, fallbackTexto) {
+      if (!el) return;
+      if (dataUrl) {
+        el.innerHTML = `<img src="${escapeHtml(dataUrl)}" alt="Logo" />`;
+      } else {
+        el.textContent = fallbackTexto || "GA";
+      }
+    }
+
+    async function cargarConfiguracion() {
+      configActual = await tauriInvoke("get_configuracion");
+      const nombre = configActual?.nombre_asociacion || "Gestor Asociación";
+      const subtitulo = configActual?.subtitulo_asociacion || "";
+      const rawIcono = configActual?.icono_valor || "GA";
+      const esImg = configActual?.icono_tipo === "imagen" || esRutaLocalImagen(rawIcono);
+      const textoIcono = esImg ? "GA" : rawIcono;
+
+      document.getElementById("brandTitle").textContent = nombre;
+      document.getElementById("brandSubtitle").textContent = subtitulo;
+      document.getElementById("cfgNombre").value = nombre;
+      document.getElementById("cfgSubtitulo").value = subtitulo;
+      document.getElementById("cfgIcono").value = rawIcono;
+      document.getElementById("cfgDirActas").value = configActual?.directorio_actas_pdf || "actas_asamblea";
+      document.getElementById("cfgDirInstancias").value = configActual?.directorio_instancias_pdf || "instancias_organismos";
+
+      const imgSrc = await resolverImagenConfig(configActual);
+      cfgLogoDataUrlPreview = imgSrc;
+      pintarLogoEnContenedor(document.getElementById("brandBadge"), imgSrc, textoIcono);
+      pintarLogoEnContenedor(document.getElementById("cfgLogoPreview"), imgSrc, textoIcono);
+    }
+
+    document.getElementById("cfgIconoFile")?.addEventListener("change", async (ev) => {
+      const file = ev.target.files?.[0] || null;
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const dataUrl = String(reader.result || "");
+        cfgLogoDataUrlPreview = dataUrl;
+        pintarLogoEnContenedor(document.getElementById("cfgLogoPreview"), dataUrl, "GA");
+        pintarLogoEnContenedor(document.getElementById("brandBadge"), dataUrl, "GA");
+      };
+      reader.readAsDataURL(file);
+    });
+
+    document.getElementById("formConfig")?.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const rawIcono = document.getElementById("cfgIcono").value.trim() || "GA";
+      const logoFile = document.getElementById("cfgIconoFile")?.files?.[0] || null;
+      const esImgActual = configActual?.icono_tipo === "imagen" || esRutaLocalImagen(rawIcono);
+      const configuracion = {
         nombre_asociacion: document.getElementById("cfgNombre").value.trim(),
         subtitulo_asociacion: document.getElementById("cfgSubtitulo").value.trim(),
-        icono_tipo: document.getElementById("cfgIconoTipo").value,
-        icono_valor: document.getElementById("cfgIconoValor").value.trim() || "GA",
-        icono_data_url: iconoBase64 || configActual?.icono_data_url || null,
+        icono_tipo: logoFile || esImgActual ? "imagen" : "texto",
+        icono_valor: rawIcono,
+        icono_data_url: cfgLogoDataUrlPreview || configActual?.icono_data_url || null,
         directorio_actas_pdf: document.getElementById("cfgDirActas").value.trim() || "actas_asamblea",
         directorio_instancias_pdf: document.getElementById("cfgDirInstancias").value.trim() || "instancias_organismos",
       };
-      await tauriInvoke("save_configuracion", { configuracion: cfg, iconoBase64, iconoExt });
-      setStatus("Configuración guardada.");
-      await cargarConfiguracion();
+      let iconoBase64 = null;
+      let iconoExt = null;
+      if (logoFile) {
+        iconoBase64 = await fileToBase64(logoFile);
+        iconoExt = (logoFile.name.split(".").pop() || "png").toLowerCase();
+      }
+      await runAction(async () => {
+        await tauriInvoke("save_configuracion", { configuracion, iconoBase64, iconoExt });
+        document.getElementById("cfgIconoFile").value = "";
+        await cargarConfiguracion();
+      }, { okMsg: "Configuración guardada.", errMsg: "Error guardando configuración", targetId: "cfgEstado" });
     });
 
-    // Socios y familiares
-    let sociosCache = [];
-    let socioSeleccionadoId = null;
-
-    function renderSocios() {
-      const q = (document.getElementById("buscarSocio").value || "").trim().toLowerCase();
-      const lista = sociosCache.filter((s) =>
-        !q || `${s.nombre} ${s.apellidos} ${s.dni} ${s.email}`.toLowerCase().includes(q)
-      );
-      document.querySelector("#tablaSocios tbody").innerHTML = lista.length
-        ? lista.map((s) => `
-            <tr>
-              <td>${s.id}</td>
-              <td>${escapeHtml(s.apellidos)}, ${escapeHtml(s.nombre)}</td>
-              <td>${escapeHtml(s.dni)}</td>
-              <td>${escapeHtml(s.email)}<br><span class="muted">${escapeHtml(s.telefono)}</span></td>
-              <td>${escapeHtml(s.fecha_alta)}</td>
-              <td>${Number(s.cuota_mensual).toFixed(2)} €</td>
-              <td><span class="badge">${escapeHtml(s.estado)}</span></td>
-              <td><button type="button" onclick="verFamiliares(${s.id})">Familiares</button></td>
-            </tr>
-          `).join("")
-        : `<tr><td colspan="8">Sin socios registrados.</td></tr>`;
+    // Socios
+    function resetFormSocio() {
+      document.getElementById("socioEditId").value = "";
+      document.getElementById("tituloFormSocio").textContent = "Nuevo socio";
+      document.getElementById("btnGuardarSocio").textContent = "Guardar socio";
+      document.getElementById("btnCancelarEdicionSocio").style.display = "none";
+      document.getElementById("formSocio")?.reset();
+      document.getElementById("socioFechaAlta").value = hoyIso();
+      document.getElementById("socioEsFamilia").checked = true;
     }
 
     async function cargarSocios() {
       sociosCache = await tauriInvoke("list_socios");
-      renderSocios();
-      renderBancos();
+      const tbody = document.querySelector("#tablaSocios tbody");
+      if (!tbody) return;
+      tbody.innerHTML = sociosCache.length
+        ? sociosCache.map((s) => `
+            <tr>
+              <td>${s.id}</td>
+              <td><strong>${escapeHtml(s.apellidos)}, ${escapeHtml(s.nombre)}</strong><br><span class="muted">${escapeHtml(s.direccion || "")}</span></td>
+              <td>${escapeHtml(s.dni || "")}</td>
+              <td>${escapeHtml(s.email || "")}<br><span class="muted">${escapeHtml(s.telefono || "")}</span></td>
+              <td>${Number(s.cuota_mensual || 0).toFixed(2)} €</td>
+              <td><span class="badge ${s.estado === "Activo" ? "ok" : ""}">${escapeHtml(s.estado)}</span></td>
+              <td>${escapeHtml(s.rgpd_consentimiento_fecha || "-")} ${escapeHtml(s.rgpd_version || "")}</td>
+              <td><button type="button" data-edit-socio="${s.id}">Editar</button></td>
+            </tr>
+          `).join("")
+        : `<tr><td colspan="8">Sin socios registrados.</td></tr>`;
+
+      const opts = sociosCache.map((s) => `<option value="${s.id}">${escapeHtml(s.apellidos)}, ${escapeHtml(s.nombre)}</option>`).join("");
+      const concilSel = document.getElementById("concilSocioSelect");
+      if (concilSel) concilSel.innerHTML = `<option value="">-- Sin asignar --</option>${opts}`;
+      const prestSel = document.getElementById("prestamoSocioId");
+      if (prestSel) prestSel.innerHTML = `<option value="">-- Externo / Manual --</option>${opts}`;
     }
 
-    document.getElementById("formSocio")?.addEventListener("submit", async (e) => {
-      e.preventDefault();
+    document.querySelector("#tablaSocios tbody")?.addEventListener("click", (ev) => {
+      const btn = ev.target.closest("button[data-edit-socio]");
+      if (!btn) return;
+      const id = Number(btn.dataset.editSocio);
+      const s = sociosCache.find((x) => Number(x.id) === id);
+      if (!s) return;
+
+      document.getElementById("socioEditId").value = String(s.id);
+      document.getElementById("tituloFormSocio").textContent = `Editando socio #${s.id}`;
+      document.getElementById("btnGuardarSocio").textContent = "Guardar cambios";
+      document.getElementById("btnCancelarEdicionSocio").style.display = "inline-block";
+
+      document.getElementById("socioNombre").value = s.nombre || "";
+      document.getElementById("socioApellidos").value = s.apellidos || "";
+      document.getElementById("socioDni").value = s.dni || "";
+      document.getElementById("socioEmail").value = s.email || "";
+      document.getElementById("socioTelefono").value = s.telefono || "";
+      document.getElementById("socioDireccion").value = s.direccion || "";
+      document.getElementById("socioFechaAlta").value = s.fecha_alta || hoyIso();
+      document.getElementById("socioFechaBaja").value = s.fecha_baja || "";
+      document.getElementById("socioCuota").value = s.cuota_mensual ?? 0;
+      document.getElementById("socioPeriodicidad").value = String(s.periodicidad_cuota || 1);
+      document.getElementById("socioEstado").value = s.estado || "Activo";
+      document.getElementById("socioMotivo").value = s.motivo_estado || "";
+      document.getElementById("socioRgpdFecha").value = s.rgpd_consentimiento_fecha || "";
+      document.getElementById("socioRgpdVersion").value = s.rgpd_version || "";
+      document.getElementById("socioEsFamilia").checked = Boolean(s.es_familia);
+
+      document.getElementById("cardFormSocio")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+
+    document.getElementById("btnCancelarEdicionSocio")?.addEventListener("click", resetFormSocio);
+
+    document.getElementById("formSocio")?.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const editId = Number(document.getElementById("socioEditId").value || 0);
       const socio = {
-        id: 0,
+        id: editId,
         nombre: document.getElementById("socioNombre").value.trim(),
         apellidos: document.getElementById("socioApellidos").value.trim(),
         dni: document.getElementById("socioDni").value.trim(),
         email: document.getElementById("socioEmail").value.trim(),
         telefono: document.getElementById("socioTelefono").value.trim(),
         direccion: document.getElementById("socioDireccion").value.trim(),
-        fecha_alta: document.getElementById("socioFechaAlta").value,
-        fecha_baja: null,
+        fecha_alta: document.getElementById("socioFechaAlta").value || hoyIso(),
+        fecha_baja: document.getElementById("socioFechaBaja").value || null,
         cuota_mensual: Number(document.getElementById("socioCuota").value || 0),
         periodicidad_cuota: Number(document.getElementById("socioPeriodicidad").value || 1),
-        es_familia: document.getElementById("socioEsFamilia").checked,
+        es_familia: Boolean(document.getElementById("socioEsFamilia").checked),
         estado: document.getElementById("socioEstado").value,
+        motivo_estado: document.getElementById("socioMotivo").value.trim() || null,
+        rgpd_consentimiento_fecha: document.getElementById("socioRgpdFecha").value || null,
+        rgpd_version: document.getElementById("socioRgpdVersion").value.trim() || null,
       };
-      await tauriInvoke("insert_socio", { socio });
-      e.target.reset();
-      document.getElementById("socioFechaAlta").value = todayIso();
-      setStatus("Socio guardado.");
-      await cargarSocios();
+      await runAction(async () => {
+        if (editId > 0) {
+          await tauriInvoke("update_socio", { socio });
+        } else {
+          await tauriInvoke("insert_socio", { socio });
+        }
+        resetFormSocio();
+        await cargarSocios();
+      }, {
+        okMsg: editId > 0 ? "Socio actualizado." : "Socio creado.",
+        errMsg: "Error guardando socio",
+        targetId: "socioEstadoMsg",
+      });
     });
 
-    window.verFamiliares = async (socioId) => {
-      socioSeleccionadoId = socioId;
-      const socio = sociosCache.find((s) => s.id === socioId);
-      document.getElementById("panelFamiliares").style.display = "block";
-      document.getElementById("tituloFamiliares").textContent =
-        `Familiares de ${socio ? `${socio.nombre} ${socio.apellidos}` : `#${socioId}`}`;
-      const fams = await tauriInvoke("list_familiares", { socioId });
-      document.querySelector("#tablaFamiliares tbody").innerHTML = fams.length
-        ? fams.map((f) => `
-            <tr>
-              <td>${f.id}</td>
-              <td>${escapeHtml(f.nombre)} ${escapeHtml(f.apellido1)} ${escapeHtml(f.apellido2 || "")}</td>
-              <td>${escapeHtml(f.relacion)}</td>
-              <td>${escapeHtml(f.dni || "-")}</td>
-              <td>${escapeHtml(f.fecha_nacimiento || "-")}</td>
-              <td>${f.activo ? '<span class="badge ok">Activo</span>' : '<span class="badge">Inactivo</span>'}</td>
-            </tr>
-          `).join("")
-        : `<tr><td colspan="6">Sin familiares registrados.</td></tr>`;
-    };
-
-    document.getElementById("formFamiliar")?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      if (!socioSeleccionadoId) return;
-      const familiar = {
-        id: 0,
-        socio_id: socioSeleccionadoId,
-        nombre: document.getElementById("famNombre").value.trim(),
-        apellido1: document.getElementById("famApellido1").value.trim(),
-        apellido2: document.getElementById("famApellido2").value.trim(),
-        relacion: document.getElementById("famRelacion").value.trim() || "Otro familiar",
-        dni: document.getElementById("famDni").value.trim() || null,
-        fecha_nacimiento: document.getElementById("famNacimiento").value || null,
-        activo: document.getElementById("famActivo").checked,
-      };
-      await tauriInvoke("insert_familiar", { familiar });
-      e.target.reset();
-      await window.verFamiliares(socioSeleccionadoId);
-    });
-
-    // Cuotas y recibos
+    // Cuotas
     async function cargarCuotasPendientes() {
       const cuotas = await tauriInvoke("list_cuotas_pendientes");
-      document.querySelector("#tablaCuotas tbody").innerHTML = cuotas.length
+      const tbody = document.querySelector("#tablaCuotas tbody");
+      if (!tbody) return;
+      tbody.innerHTML = cuotas.length
         ? cuotas.map((c) => `
             <tr>
               <td>${c.id}</td>
               <td>${escapeHtml(c.socio_nombre)}</td>
               <td>${String(c.mes).padStart(2, "0")}/${c.año}</td>
-              <td>${Number(c.importe).toFixed(2)} €</td>
-              <td>${escapeHtml(c.forma_pago)}</td>
+              <td>${Number(c.importe || 0).toFixed(2)} €</td>
               <td>${escapeHtml(c.estado)}</td>
-              <td>${c.numero_recibo ? `<span class="badge ok">${escapeHtml(c.numero_recibo)}</span>` : "-"}</td>
-              <td>
-                <button type="button" onclick="pagarCuotaUI(${c.id})">Marcar pagada</button>
-                <button type="button" class="primary" onclick="emitirReciboCuotaUI(${c.id})">Emitir recibo</button>
-              </td>
+              <td>${escapeHtml(c.numero_recibo || "-")}</td>
+              <td><button type="button" class="primary" data-pagar-cuota="${c.id}">Marcar pagada</button></td>
             </tr>
           `).join("")
-        : `<tr><td colspan="8">No hay cuotas pendientes.</td></tr>`;
+        : `<tr><td colspan="7">Sin cuotas pendientes.</td></tr>`;
     }
 
-    window.pagarCuotaUI = async (cuotaId) => {
-      const fechaPago = document.getElementById("fechaPagoCuota").value || todayIso();
-      await tauriInvoke("pagar_cuota", { cuotaId, fechaPago });
-      setStatus(`Cuota #${cuotaId} pagada.`);
-      await cargarCuotasPendientes();
-      await cargarContabilidad();
-    };
+    document.querySelector("#tablaCuotas tbody")?.addEventListener("click", async (ev) => {
+      const btn = ev.target.closest("button[data-pagar-cuota]");
+      if (!btn) return;
+      const cuotaId = Number(btn.dataset.pagarCuota);
+      await runAction(async () => {
+        await tauriInvoke("pagar_cuota", { cuotaId, fechaPago: hoyIso() });
+        await cargarCuotasPendientes();
+      }, { okMsg: "Cuota pagada.", errMsg: "Error pagando cuota", targetId: "cuotasEstado" });
+    });
 
-    window.emitirReciboCuotaUI = async (cuotaId, rutaDestinoPdf = null) => {
-      const fechaEmision = document.getElementById("fechaPagoCuota").value || todayIso();
-      const res = await tauriInvoke("emitir_recibo_cuota", { cuotaId, rutaDestinoPdf, fechaEmision });
-      setStatus(`Recibo ${res.numero_recibo} generado en ${res.ruta_pdf}`);
-      await cargarCuotasPendientes();
-      await cargarInformesEmitidos();
-    };
+    document.getElementById("btnRefrescarCuotas")?.addEventListener("click", () =>
+      runAction(cargarCuotasPendientes, { errMsg: "Error cargando cuotas", targetId: "cuotasEstado" })
+    );
 
-    // Contabilidad
+    document.getElementById("btnGenerarCuotas")?.addEventListener("click", async () => {
+      const now = new Date();
+      const mes = Number(document.getElementById("cuotaMes").value || (now.getMonth() + 1));
+      const ano = Number(document.getElementById("cuotaAno").value || now.getFullYear());
+      await runAction(async () => {
+        await tauriInvoke("generar_cuotas_mensuales", { mes, ano });
+        await cargarCuotasPendientes();
+      }, { okMsg: `Cuotas generadas para ${String(mes).padStart(2, "0")}/${ano}.`, errMsg: "Error generando cuotas", targetId: "cuotasEstado" });
+    });
+
+    // Contabilidad (con asociación a proyecto)
     async function cargarContabilidad() {
-      const [bal, partidas, resumen, ejec] = await Promise.all([
+      const [bal, partidas] = await Promise.all([
         tauriInvoke("get_balance"),
         tauriInvoke("list_partidas"),
-        tauriInvoke("get_resumen_anual"),
-        tauriInvoke("get_ejecucion_proyectos"),
       ]);
-      document.getElementById("kpiActivo").textContent = `${Number(bal.activo_total).toFixed(2)} €`;
-      document.getElementById("kpiPasivo").textContent = `${Number(bal.pasivo_total).toFixed(2)} €`;
-      document.getElementById("kpiPatrimonio").textContent = `${Number(bal.patrimonio_neto).toFixed(2)} €`;
-
-      document.querySelector("#tablaPartidas tbody").innerHTML = partidas.length
+      document.getElementById("balanceTexto").textContent =
+        `Activo: ${Number(bal.activo_total || 0).toFixed(2)} € · Patrimonio neto: ${Number(bal.patrimonio_neto || 0).toFixed(2)} €`;
+      const tbody = document.querySelector("#tablaPartidas tbody");
+      if (!tbody) return;
+      tbody.innerHTML = partidas.length
         ? partidas.map((p) => `
             <tr>
               <td>${escapeHtml(p.fecha)}</td>
-              <td><span class="badge">${escapeHtml(p.tipo)}</span></td>
               <td>${escapeHtml(p.descripcion)}</td>
-              <td>${escapeHtml(p.proyecto_nombre || "-")}</td>
-              <td>${escapeHtml(p.referencia || "-")}</td>
-              <td>${Number(p.importe).toFixed(2)} €</td>
+              <td>${escapeHtml(p.tipo)}</td>
+              <td>${Number(p.importe || 0).toFixed(2)} €</td>
+              <td>${escapeHtml(p.proyecto_nombre || (p.proyecto_id ? `#${p.proyecto_id}` : "-"))}</td>
+              <td>${escapeHtml(p.referencia || "")}</td>
             </tr>
           `).join("")
         : `<tr><td colspan="6">Sin partidas.</td></tr>`;
-
-      document.querySelector("#tablaResumenAnual tbody").innerHTML = resumen.length
-        ? resumen.map((r) => `
-            <tr>
-              <td>${escapeHtml(r.anio)}</td>
-              <td>${Number(r.ingresos_partidas).toFixed(2)} €</td>
-              <td>${Number(r.gastos_partidas).toFixed(2)} €</td>
-              <td>${Number(r.cuotas_cobradas).toFixed(2)} €</td>
-              <td><strong>${Number(r.resultado_neto).toFixed(2)} €</strong></td>
-            </tr>
-          `).join("")
-        : `<tr><td colspan="5">Sin datos anuales.</td></tr>`;
-
-      document.querySelector("#tablaEjecucionProyectos tbody").innerHTML = ejec.length
-        ? ejec.map((e) => `
-            <tr>
-              <td>${escapeHtml(e.proyecto_nombre)}</td>
-              <td>${Number(e.presupuesto).toFixed(2)} €</td>
-              <td>${Number(e.ingresos_asociados).toFixed(2)} €</td>
-              <td>${Number(e.gastos_asociados).toFixed(2)} €</td>
-              <td>${Number(e.saldo_proyecto).toFixed(2)} €</td>
-              <td>${Number(e.porcentaje_presupuesto_ejecutado).toFixed(1)}%</td>
-            </tr>
-          `).join("")
-        : `<tr><td colspan="6">Sin proyectos.</td></tr>`;
     }
 
-    document.getElementById("formPartida")?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const proyVal = document.getElementById("partidaProyecto").value;
+    document.getElementById("formPartida")?.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const proyVal = Number(document.getElementById("partidaProyecto")?.value || 0);
       const partida = {
         id: 0,
-        fecha: document.getElementById("partidaFecha").value,
-        tipo: document.getElementById("partidaTipo").value,
+        fecha: document.getElementById("partidaFecha").value || hoyIso(),
         descripcion: document.getElementById("partidaDesc").value.trim(),
         importe: Number(document.getElementById("partidaImporte").value || 0),
+        tipo: document.getElementById("partidaTipo").value,
         referencia: document.getElementById("partidaRef").value.trim() || null,
-        proyecto_id: proyVal ? Number(proyVal) : null,
+        proyecto_id: proyVal > 0 ? proyVal : null,
         proyecto_nombre: null,
       };
-      await tauriInvoke("insert_partida", { partida });
-      e.target.reset();
-      document.getElementById("partidaFecha").value = todayIso();
-      setStatus("Partida registrada.");
-      await cargarContabilidad();
+      await runAction(async () => {
+        await tauriInvoke("insert_partida", { partida });
+        ev.target.reset();
+        document.getElementById("partidaFecha").value = hoyIso();
+        await Promise.all([cargarContabilidad(), cargarProyectos()]);
+      }, { okMsg: "Partida guardada.", errMsg: "Error guardando partida" });
     });
 
-    // Bancos (CSV + Norma 43 + Conciliación)
-    let bancosCache = [];
-
-    function badgeConciliacion(estado) {
-      if (estado === "asignado") return `<span class="badge ok">Asignado</span>`;
-      if (estado === "coincidencia_sugerida") return `<span class="badge warn">Sugerido</span>`;
-      return `<span class="badge">Sin asignar</span>`;
-    }
-
-    function renderBancos() {
-      const filtro = document.getElementById("filtroConciliacion")?.value || "";
-      const lista = bancosCache.filter((m) => !filtro || m.estado_conciliacion === filtro);
-      const opcionesSocios = `<option value="">-- Sin asignar --</option>` +
-        sociosCache.map((s) => `<option value="${s.id}">${escapeHtml(s.apellidos)}, ${escapeHtml(s.nombre)}</option>`).join("");
-
-      document.querySelector("#tablaBancos tbody").innerHTML = lista.length
-        ? lista.map((m) => `
-            <tr>
-              <td>${escapeHtml(m.fecha)}</td>
-              <td>
-                ${escapeHtml(m.concepto)}
-                ${m.ordenante ? `<br><span class="muted">Ordenante: ${escapeHtml(m.ordenante)}</span>` : ""}
-                ${m.referencia_externa ? `<br><span class="muted">Ref: ${escapeHtml(m.referencia_externa)}</span>` : ""}
-              </td>
-              <td><span class="badge">${escapeHtml(m.tipo)}</span></td>
-              <td>${Number(m.importe).toFixed(2)} €</td>
-              <td>${badgeConciliacion(m.estado_conciliacion)}</td>
-              <td>
-                <select id="selSocioMov_${m.id}" onchange="asignarSocioMovimientoUI(${m.id}, this.value, false)">
-                  ${opcionesSocios}
-                </select>
-              </td>
-              <td>
-                <button type="button" onclick="recordarAliasMovimientoUI(${m.id})">Guardar alias</button>
-              </td>
-            </tr>
-          `).join("")
-        : `<tr><td colspan="7">Sin movimientos bancarios.</td></tr>`;
-
-      for (const m of lista) {
-        const sel = document.getElementById(`selSocioMov_${m.id}`);
-        if (sel && m.socio_id) sel.value = String(m.socio_id);
-      }
-    }
-
+    // Bancos + Conciliación
     async function cargarBancos() {
       bancosCache = await tauriInvoke("list_movimientos_bancarios");
-      renderBancos();
+      const tbody = document.querySelector("#tablaBancos tbody");
+      if (!tbody) return;
+      tbody.innerHTML = bancosCache.length
+        ? bancosCache.map((m) => `
+            <tr>
+              <td>${escapeHtml(m.fecha)}</td>
+              <td>${escapeHtml(m.concepto)}</td>
+              <td>${escapeHtml(m.tipo)}</td>
+              <td>${Number(m.importe || 0).toFixed(2)} €</td>
+              <td>${escapeHtml(m.socio_nombre || "-")}</td>
+              <td><span class="badge ${m.estado_conciliacion === "conciliado" ? "ok" : ""}">${escapeHtml(m.estado_conciliacion || "sin_asignar")}</span></td>
+              <td><button type="button" data-concil-mov="${m.id}">Conciliar</button></td>
+            </tr>
+          `).join("")
+        : `<tr><td colspan="7">Sin movimientos.</td></tr>`;
     }
 
-    window.asignarSocioMovimientoUI = async (movimientoId, socioIdStr, guardarAlias = false) => {
-      const socioId = socioIdStr ? Number(socioIdStr) : null;
-      await tauriInvoke("asignar_socio_movimiento_bancario", { movimientoId, socioId, guardarAlias });
-      setStatus(`Movimiento #${movimientoId} actualizado.`);
-      await cargarBancos();
-    };
+    async function abrirConciliacion(movId) {
+      const mov = bancosCache.find((m) => Number(m.id) === Number(movId));
+      if (!mov) return;
+      document.getElementById("concilMovId").value = String(mov.id);
+      document.getElementById("concilMovLabel").textContent = `#${mov.id} · ${mov.fecha} · ${Number(mov.importe || 0).toFixed(2)} €`;
+      document.getElementById("concilSocioSelect").value = mov.socio_id ? String(mov.socio_id) : "";
+      document.getElementById("cardConciliacion").style.display = "block";
+      await cargarCuotasSugeridas(mov.id);
+      document.getElementById("cardConciliacion")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
 
-    window.recordarAliasMovimientoUI = async (movimientoId) => {
-      const sel = document.getElementById(`selSocioMov_${movimientoId}`);
-      if (!sel || !sel.value) {
-        setStatus("Selecciona primero un socio para guardar el alias.");
+    async function cargarCuotasSugeridas(movId) {
+      const sel = document.getElementById("concilCuotaSelect");
+      if (!sel) return;
+      const cuotas = await tauriInvoke("sugerir_cuotas_para_movimiento", { movimientoId: Number(movId) }).catch(() => []);
+      sel.innerHTML = `<option value="">-- Solo asignar socio --</option>` + cuotas.map((c) =>
+        `<option value="${c.id}">#${c.id} · ${escapeHtml(c.socio_nombre)} (${String(c.mes).padStart(2, "0")}/${c.año}) · ${Number(c.importe || 0).toFixed(2)} €</option>`
+      ).join("");
+    }
+
+    document.querySelector("#tablaBancos tbody")?.addEventListener("click", (ev) => {
+      const btn = ev.target.closest("button[data-concil-mov]");
+      if (!btn) return;
+      abrirConciliacion(Number(btn.dataset.concilMov));
+    });
+
+    document.getElementById("concilSocioSelect")?.addEventListener("change", async () => {
+      const movId = Number(document.getElementById("concilMovId").value || 0);
+      if (movId > 0) await cargarCuotasSugeridas(movId);
+    });
+
+    document.getElementById("btnGuardarAsignacion")?.addEventListener("click", async () => {
+      const movId = Number(document.getElementById("concilMovId").value || 0);
+      if (!movId) return;
+      const socioVal = Number(document.getElementById("concilSocioSelect").value || 0);
+      const guardarAlias = Boolean(document.getElementById("concilGuardarAlias").checked);
+      await runAction(async () => {
+        await tauriInvoke("asignar_socio_movimiento_bancario", {
+          movimientoId: movId,
+          socioId: socioVal > 0 ? socioVal : null,
+          guardarAlias,
+        });
+        await cargarBancos();
+      }, { okMsg: "Socio asignado al movimiento.", errMsg: "Error asignando socio", targetId: "bancoEstado" });
+    });
+
+    document.getElementById("btnConciliarCuota")?.addEventListener("click", async () => {
+      const movId = Number(document.getElementById("concilMovId").value || 0);
+      const socioId = Number(document.getElementById("concilSocioSelect").value || 0);
+      if (!movId || !socioId) {
+        setFieldMsg("bancoEstado", "Selecciona un socio para conciliar con cuota.", true);
         return;
       }
-      await window.asignarSocioMovimientoUI(movimientoId, sel.value, true);
-      setStatus(`Alias guardado para el movimiento #${movimientoId}.`);
-    };
+      const cuotaVal = Number(document.getElementById("concilCuotaSelect").value || 0);
+      const guardarAlias = Boolean(document.getElementById("concilGuardarAlias").checked);
+      await runAction(async () => {
+        await tauriInvoke("conciliar_movimiento_con_cuota", {
+          movimientoId: movId,
+          socioId,
+          cuotaId: cuotaVal > 0 ? cuotaVal : null,
+          guardarAlias,
+        });
+        await Promise.all([cargarBancos(), cargarCuotasPendientes()]);
+      }, { okMsg: "Movimiento conciliado con cuota.", errMsg: "Error conciliando cuota", targetId: "bancoEstado" });
+    });
 
-    document.getElementById("archivoBancoCsv")?.addEventListener("change", async (e) => {
-      const f = e.target.files?.[0];
-      if (f) document.getElementById("textoBancoCsv").value = await readFileText(f);
+    document.getElementById("btnIgnorarMov")?.addEventListener("click", async () => {
+      const movId = Number(document.getElementById("concilMovId").value || 0);
+      if (!movId) return;
+      await runAction(async () => {
+        await tauriInvoke("marcar_movimiento_ignorado", { movimientoId: movId, ignorar: true });
+        await cargarBancos();
+      }, { okMsg: "Movimiento marcado como ignorado.", errMsg: "Error ignorando movimiento", targetId: "bancoEstado" });
+    });
+
+    document.getElementById("btnCerrarConcil")?.addEventListener("click", () => {
+      document.getElementById("cardConciliacion").style.display = "none";
     });
 
     document.getElementById("btnImportarBanco")?.addEventListener("click", async () => {
-      const contenido = document.getElementById("textoBancoCsv").value;
-      const formato = document.getElementById("formatoBanco").value;
-      const res = await tauriInvoke("importar_extracto_bancario", { contenido, formato });
-      document.getElementById("resumenBancoCsv").textContent =
-        `Importados: ${res.importados} | Patrimonio neto: ${Number(res.balance.patrimonio_neto).toFixed(2)} €`;
-      await cargarBancos();
-      await cargarContabilidad();
+      const contenido = document.getElementById("bancoContenido").value;
+      if (!contenido.trim()) return;
+      await runAction(async () => {
+        const res = await tauriInvoke("importar_extracto_bancario", { contenido, formato: "auto" });
+        setFieldMsg("bancoEstado", `Importados: ${res.importados}, omitidos: ${res.omitidos}`);
+        await cargarBancos();
+      }, { okMsg: "Extracto importado.", errMsg: "Error importando extracto", targetId: "bancoEstado" });
     });
 
-    document.getElementById("filtroConciliacion")?.addEventListener("change", renderBancos);
-
     // Proyectos
-    let proyectoSeleccionadoId = null;
     async function cargarProyectos() {
-      const proys = await tauriInvoke("list_proyectos");
-      const selPartida = document.getElementById("partidaProyecto");
-      selPartida.innerHTML = `<option value="">Sin proyecto</option>` +
-        proys.map((p) => `<option value="${p.id}">${escapeHtml(p.nombre)}</option>`).join("");
-
-      document.querySelector("#tablaProyectos tbody").innerHTML = proys.length
-        ? proys.map((p) => `
+      const ejec = await tauriInvoke("get_ejecucion_proyectos");
+      proyectosCache = ejec;
+      const tbody = document.querySelector("#tablaProyectos tbody");
+      if (!tbody) return;
+      tbody.innerHTML = ejec.length
+        ? ejec.map((p) => `
             <tr>
-              <td>${p.id}</td><td>${escapeHtml(p.nombre)}</td><td>${escapeHtml(p.fecha_inicio)}</td>
-              <td><span class="badge">${escapeHtml(p.estado)}</span></td><td>${Number(p.presupuesto).toFixed(2)} €</td>
-              <td><button type="button" onclick="verParticipantes(${p.id})">Participantes</button></td>
+              <td>${p.proyecto_id}</td>
+              <td>${escapeHtml(p.proyecto_nombre)}</td>
+              <td>${Number(p.presupuesto || 0).toFixed(2)} €</td>
+              <td>${Number(p.ingresos_asociados || 0).toFixed(2)} €</td>
+              <td>${Number(p.gastos_asociados || 0).toFixed(2)} €</td>
+              <td>${Number(p.saldo_proyecto || 0).toFixed(2)} €</td>
             </tr>
           `).join("")
         : `<tr><td colspan="6">Sin proyectos.</td></tr>`;
+
+      const selProy = document.getElementById("partidaProyecto");
+      if (selProy) {
+        const prev = selProy.value;
+        selProy.innerHTML = `<option value="">-- Sin proyecto --</option>` + ejec.map((p) =>
+          `<option value="${p.proyecto_id}">#${p.proyecto_id} · ${escapeHtml(p.proyecto_nombre)}</option>`
+        ).join("");
+        selProy.value = prev;
+      }
     }
 
-    document.getElementById("formProyecto")?.addEventListener("submit", async (e) => {
-      e.preventDefault();
+    document.getElementById("formProyecto")?.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
       const proyecto = {
         id: 0,
         nombre: document.getElementById("proyNombre").value.trim(),
-        descripcion: document.getElementById("proyDesc").value.trim(),
-        fecha_inicio: document.getElementById("proyInicio").value,
-        fecha_fin: document.getElementById("proyFin").value || null,
+        descripcion: "",
+        fecha_inicio: document.getElementById("proyInicio").value || hoyIso(),
+        fecha_fin: null,
         estado: "Planeacion",
         presupuesto: Number(document.getElementById("proyPresupuesto").value || 0),
       };
-      await tauriInvoke("insert_proyecto", { proyecto });
-      e.target.reset();
-      await cargarProyectos();
-      await cargarContabilidad();
+      await runAction(async () => {
+        await tauriInvoke("insert_proyecto", { proyecto });
+        ev.target.reset();
+        document.getElementById("proyInicio").value = hoyIso();
+        await cargarProyectos();
+      }, { okMsg: "Proyecto creado.", errMsg: "Error creando proyecto" });
     });
 
-    window.verParticipantes = async (proyectoId) => {
-      proyectoSeleccionadoId = proyectoId;
-      document.getElementById("panelParticipantes").style.display = "block";
-      const parts = await tauriInvoke("list_participantes", { proyectoId });
-      document.querySelector("#tablaParticipantes tbody").innerHTML = parts.length
-        ? parts.map((p) => `
-            <tr>
-              <td>${escapeHtml(p.nombre)}</td><td>${p.es_socio ? "Sí" : "No"}</td>
-              <td>${escapeHtml(p.rol)}</td><td>${Number(p.aportacion).toFixed(2)} €</td>
-            </tr>
-          `).join("")
-        : `<tr><td colspan="4">Sin participantes.</td></tr>`;
-    };
-
-    document.getElementById("formParticipante")?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      if (!proyectoSeleccionadoId) return;
-      const part = {
-        id: 0,
-        proyecto_id: proyectoSeleccionadoId,
-        persona_id: Number(document.getElementById("partPersonaId").value || 0),
-        nombre: document.getElementById("partNombre").value.trim(),
-        es_socio: document.getElementById("partEsSocio").checked,
-        rol: document.getElementById("partRol").value.trim() || "Colaborador",
-        aportacion: Number(document.getElementById("partAportacion").value || 0),
-      };
-      await tauriInvoke("insert_participante", { part });
-      e.target.reset();
-      await window.verParticipantes(proyectoSeleccionadoId);
-    });
-
-    // Activos y préstamos
-    async function cargarActivosYPrestamos() {
-      const [activos, prestamos] = await Promise.all([
-        tauriInvoke("list_activos"),
-        tauriInvoke("list_prestamos"),
-      ]);
-      document.getElementById("prestamoActivo").innerHTML = activos
-        .map((a) => `<option value="${a.id}" data-nombre="${escapeHtml(a.nombre)}">${escapeHtml(a.nombre)}</option>`)
-        .join("");
-
-      document.querySelector("#tablaActivos tbody").innerHTML = activos.length
+    // Activos + Préstamos
+    async function cargarActivos() {
+      const activos = await tauriInvoke("list_activos");
+      activosCache = activos;
+      const tbody = document.querySelector("#tablaActivos tbody");
+      if (!tbody) return;
+      tbody.innerHTML = activos.length
         ? activos.map((a) => `
             <tr>
-              <td>${a.id}</td><td>${escapeHtml(a.nombre)}</td><td>${escapeHtml(a.tipo)}</td>
-              <td>${Number(a.valor_compra).toFixed(2)} €</td><td>${escapeHtml(a.fecha_compra)}</td>
+              <td>${a.id}</td>
+              <td>${escapeHtml(a.nombre)}</td>
+              <td>${escapeHtml(a.tipo)}</td>
+              <td>${Number(a.valor_compra || 0).toFixed(2)} €</td>
               <td>${escapeHtml(a.estado)}</td>
             </tr>
           `).join("")
-        : `<tr><td colspan="6">Sin activos.</td></tr>`;
+        : `<tr><td colspan="5">Sin activos.</td></tr>`;
 
-      document.querySelector("#tablaPrestamos tbody").innerHTML = prestamos.length
-        ? prestamos.map((p) => `
-            <tr>
-              <td>${p.id}</td><td>${escapeHtml(p.activo_nombre)}</td><td>${escapeHtml(p.prestatario_nombre)}</td>
-              <td>${escapeHtml(p.fecha_prestamo)}</td><td>${escapeHtml(p.fecha_devolucion || "-")}</td>
-              <td><span class="badge">${escapeHtml(p.estado)}</span></td>
-              <td>${p.estado === "Activo" ? `<button type="button" onclick="devolverActivoUI(${p.id})">Devolver</button>` : "-"}</td>
-            </tr>
-          `).join("")
-        : `<tr><td colspan="7">Sin préstamos.</td></tr>`;
+      const selAct = document.getElementById("prestamoActivoId");
+      if (selAct) {
+        const prev = selAct.value;
+        selAct.innerHTML = activos.map((a) =>
+          `<option value="${a.id}">#${a.id} · ${escapeHtml(a.nombre)} (${escapeHtml(a.estado)})</option>`
+        ).join("");
+        selAct.value = prev;
+      }
     }
 
-    document.getElementById("formActivo")?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const activo = {
-        id: 0,
-        nombre: document.getElementById("activoNombre").value.trim(),
-        descripcion: document.getElementById("activoDesc").value.trim(),
-        tipo: document.getElementById("activoTipo").value,
-        valor_compra: Number(document.getElementById("activoValor").value || 0),
-        fecha_compra: document.getElementById("activoFecha").value,
-        estado: document.getElementById("activoEstado").value.trim() || "Disponible",
-      };
-      await tauriInvoke("insert_activo", { activo });
-      e.target.reset();
-      document.getElementById("activoFecha").value = todayIso();
-      await cargarActivosYPrestamos();
+    async function cargarPrestamos() {
+      const prestamos = await tauriInvoke("list_prestamos").catch(() => []);
+      const tbody = document.querySelector("#tablaPrestamos tbody");
+      if (!tbody) return;
+      tbody.innerHTML = prestamos.length
+        ? prestamos.map((p) => `
+            <tr>
+              <td>${p.id}</td>
+              <td>${escapeHtml(p.activo_nombre)}</td>
+              <td>${escapeHtml(p.prestatario_nombre)}</td>
+              <td>${escapeHtml(p.fecha_prestamo)}</td>
+              <td>${escapeHtml(p.fecha_devolucion || "-")}</td>
+              <td><span class="badge ${p.estado === "Devuelto" ? "ok" : ""}">${escapeHtml(p.estado)}</span></td>
+              <td>${p.estado !== "Devuelto" ? `<button type="button" class="primary" data-devolver-prestamo="${p.id}">Devolver</button>` : "-"}</td>
+            </tr>
+          `).join("")
+        : `<tr><td colspan="7">Sin préstamos registrados.</td></tr>`;
+    }
+
+    document.getElementById("prestamoSocioId")?.addEventListener("change", (ev) => {
+      const sid = Number(ev.target.value || 0);
+      if (!sid) return;
+      const s = sociosCache.find((x) => Number(x.id) === sid);
+      if (s) document.getElementById("prestamoNombre").value = `${s.apellidos}, ${s.nombre}`;
     });
 
-    document.getElementById("formPrestamo")?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const sel = document.getElementById("prestamoActivo");
-      const opt = sel.options[sel.selectedIndex];
+    document.getElementById("formPrestamo")?.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const activoId = Number(document.getElementById("prestamoActivoId").value || 0);
+      const act = activosCache.find((a) => Number(a.id) === activoId);
+      const socioVal = Number(document.getElementById("prestamoSocioId").value || 0);
       const prestamo = {
         id: 0,
-        activo_id: Number(sel.value),
-        activo_nombre: opt?.dataset?.nombre || opt?.textContent || "",
-        prestatario_id: Number(document.getElementById("prestamoPersonaId").value || 0),
+        activo_id: activoId,
+        activo_nombre: act?.nombre || "",
+        prestatario_id: socioVal,
         prestatario_nombre: document.getElementById("prestamoNombre").value.trim(),
-        fecha_prestamo: document.getElementById("prestamoFecha").value,
+        fecha_prestamo: document.getElementById("prestamoFecha").value || hoyIso(),
         fecha_devolucion: null,
         estado: "Activo",
         notas: document.getElementById("prestamoNotas").value.trim() || null,
       };
-      await tauriInvoke("insert_prestamo", { prestamo });
-      e.target.reset();
-      document.getElementById("prestamoFecha").value = todayIso();
-      await cargarActivosYPrestamos();
+      await runAction(async () => {
+        await tauriInvoke("insert_prestamo", { prestamo });
+        ev.target.reset();
+        document.getElementById("prestamoFecha").value = hoyIso();
+        await cargarPrestamos();
+      }, { okMsg: "Préstamo registrado.", errMsg: "Error registrando préstamo", targetId: "prestamoEstado" });
     });
 
-    window.devolverActivoUI = async (prestamoId) => {
-      await tauriInvoke("devolver_activo", { prestamoId, fechaDevolucion: todayIso() });
-      await cargarActivosYPrestamos();
-    };
+    document.querySelector("#tablaPrestamos tbody")?.addEventListener("click", async (ev) => {
+      const btn = ev.target.closest("button[data-devolver-prestamo]");
+      if (!btn) return;
+      const prestamoId = Number(btn.dataset.devolverPrestamo);
+      await runAction(async () => {
+        await tauriInvoke("devolver_activo", { prestamoId, fechaDevolucion: hoyIso() });
+        await cargarPrestamos();
+      }, { okMsg: "Activo devuelto.", errMsg: "Error devolviendo activo", targetId: "prestamoEstado" });
+    });
 
-    // Instancias
-    let instanciasCache = [];
-    let instanciaSeleccionadaId = null;
+    document.getElementById("formActivo")?.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const activo = {
+        id: 0,
+        nombre: document.getElementById("activoNombre").value.trim(),
+        descripcion: "",
+        tipo: document.getElementById("activoTipo").value,
+        valor_compra: Number(document.getElementById("activoValor").value || 0),
+        fecha_compra: document.getElementById("activoFecha").value || hoyIso(),
+        estado: "Disponible",
+      };
+      await runAction(async () => {
+        await tauriInvoke("insert_activo", { activo });
+        ev.target.reset();
+        document.getElementById("activoFecha").value = hoyIso();
+        await cargarActivos();
+      }, { okMsg: "Activo guardado.", errMsg: "Error guardando activo" });
+    });
 
-    async function cargarEtiquetasFiltro() {
-      const sel = document.getElementById("filtroEtiqueta");
-      const actual = sel.value;
-      const tags = await tauriInvoke("list_etiquetas_instancia");
-      sel.innerHTML = `<option value="">Todas las etiquetas</option>` +
-        tags.map((t) => `<option value="${escapeHtml(t.nombre)}">${escapeHtml(t.nombre)}</option>`).join("");
-      sel.value = actual;
+    // Instancias (transparencia y control de plazos)
+    function sumarDiasIso(fechaIso, dias) {
+      const base = fechaIso ? new Date(`${fechaIso}T00:00:00`) : new Date();
+      if (Number.isNaN(base.getTime())) return null;
+      base.setDate(base.getDate() + Number(dias || 0));
+      return base.toISOString().slice(0, 10);
     }
 
-    function filtrarInstanciasLocal(lista) {
-      const org = (document.getElementById("filtroOrganismo").value || "").trim().toLowerCase();
-      const ej = (document.getElementById("filtroEjercicio").value || "").trim();
-      const est = document.getElementById("filtroEstado").value || "";
-      const tag = (document.getElementById("filtroEtiqueta").value || "").trim().toLowerCase();
-      return lista.filter((inst) => {
-        if (org && !String(inst.organismo || "").toLowerCase().includes(org)) return false;
-        if (ej && String(inst.ejercicio ?? "") !== ej) return false;
-        if (est && inst.estado !== est) return false;
-        if (tag && !(inst.etiquetas || []).some((e) => String(e).toLowerCase() === tag)) return false;
-        return true;
+    function diasHastaIso(fechaIso) {
+      if (!fechaIso) return null;
+      const hoy = new Date(`${hoyIso()}T00:00:00`);
+      const fin = new Date(`${fechaIso}T00:00:00`);
+      if (Number.isNaN(fin.getTime())) return null;
+      return Math.round((fin - hoy) / 86400000);
+    }
+
+    function actualizarLimiteInstancia() {
+      const esTransp = Boolean(document.getElementById("instTransparencia")?.checked);
+      const fechaEnvio = document.getElementById("instFecha")?.value || hoyIso();
+      const plazoDias = Number(document.getElementById("instPlazoDias")?.value || 30);
+      const diasAviso = Number(document.getElementById("instDiasAviso")?.value || 5);
+      const inputLimite = document.getElementById("instFechaLimite");
+      const resumen = document.getElementById("instPlazoResumen");
+
+      const calculada = sumarDiasIso(fechaEnvio, plazoDias);
+      if (inputLimite && !inputLimite.dataset.manual && calculada) {
+        inputLimite.value = calculada;
+      }
+
+      const limiteEfectivo = inputLimite?.value || calculada;
+      const restantes = diasHastaIso(limiteEfectivo);
+      if (!resumen) return;
+
+      if (!esTransp && restantes === null) {
+        resumen.textContent = "Instancia ordinaria sin control de plazo activo.";
+        resumen.className = "muted";
+        return;
+      }
+
+      const prefijo = esTransp ? "Solicitud de transparencia" : "Control de plazo";
+      if (restantes < 0) {
+        resumen.textContent = `${prefijo}: vencida hace ${Math.abs(restantes)} día(s) (límite ${limiteEfectivo}).`;
+        resumen.className = "err";
+      } else if (restantes <= diasAviso) {
+        resumen.textContent = `${prefijo}: vence en ${restantes} día(s) (límite ${limiteEfectivo}).`;
+        resumen.className = "err";
+      } else {
+        resumen.textContent = `${prefijo}: en plazo, ${restantes} día(s) restantes (límite ${limiteEfectivo}).`;
+        resumen.className = "muted";
+      }
+    }
+
+    for (const id of ["instTransparencia", "instFecha", "instPlazoDias", "instDiasAviso"]) {
+      document.getElementById(id)?.addEventListener("change", () => {
+        if (id === "instFecha" || id === "instPlazoDias") {
+          const lim = document.getElementById("instFechaLimite");
+          if (lim) lim.dataset.manual = "";
+        }
+        actualizarLimiteInstancia();
       });
     }
+    document.getElementById("instFechaLimite")?.addEventListener("input", (ev) => {
+      ev.target.dataset.manual = ev.target.value ? "1" : "";
+      actualizarLimiteInstancia();
+    });
 
-    function renderInstancias(lista) {
-      document.querySelector("#tablaInstancias tbody").innerHTML = lista.length
-        ? lista.map((inst) => `
-            <tr style="cursor:pointer;" onclick="abrirExpedienteInstancia(${inst.id})">
-              <td>${inst.id}</td><td>${escapeHtml(inst.fecha_envio)}</td><td>${inst.ejercicio ?? "-"}</td>
-              <td>${escapeHtml(inst.organismo)}</td><td>${escapeHtml(inst.asunto)}</td>
-              <td><span class="badge">${escapeHtml(inst.estado || "Presentada")}</span></td>
-              <td>${(inst.etiquetas || []).map((t) => `<span class="badge">${escapeHtml(t)}</span>`).join("") || "-"}</td>
-              <td>${escapeHtml(inst.expediente_ref || "-")}</td>
-              <td onclick="event.stopPropagation();"><button type="button" class="danger" onclick="borrarInstanciaUI(${inst.id})">Borrar</button></td>
-            </tr>
-          `).join("")
-        : `<tr><td colspan="9">No hay instancias con esos filtros.</td></tr>`;
+    function renderPlazoInstancia(i) {
+      const esTransp = Boolean(i.es_transparencia);
+      const plazo = Number(i.plazo_dias || 30);
+      const aviso = Number(i.dias_aviso ?? 5);
+      const limite = i.fecha_limite_transparencia || sumarDiasIso(i.fecha_envio, plazo);
+      const restantes = diasHastaIso(limite);
+
+      let badge = `<span class="badge">Sin límite</span>`;
+      if (limite) {
+        if (restantes < 0) {
+          badge = `<span class="badge danger">Vencido (${Math.abs(restantes)}d)</span>`;
+        } else if (restantes <= aviso) {
+          badge = `<span class="badge danger">Aviso (${restantes}d)</span>`;
+        } else {
+          badge = `<span class="badge ok">En plazo (${restantes}d)</span>`;
+        }
+      }
+
+      const transpTag = esTransp ? `<span class="badge ok">Transparencia</span> ` : "";
+      return `${transpTag}${badge}<br><span class="muted">Límite: ${escapeHtml(limite || "-")} (${plazo}d)</span>`;
     }
 
     async function cargarInstancias() {
-      instanciasCache = await tauriInvoke("list_instancias");
-      await cargarEtiquetasFiltro();
-      renderInstancias(filtrarInstanciasLocal(instanciasCache));
+      const insts = await tauriInvoke("list_instancias");
+      const tbody = document.querySelector("#tablaInstancias tbody");
+      if (!tbody) return;
+      tbody.innerHTML = insts.length
+        ? insts.map((i) => `
+            <tr>
+              <td>${escapeHtml(i.fecha_envio)}</td>
+              <td>${escapeHtml(i.organismo)}</td>
+              <td>${escapeHtml(i.asunto)}</td>
+              <td>${renderPlazoInstancia(i)}</td>
+              <td>${escapeHtml(i.estado)}</td>
+            </tr>
+          `).join("")
+        : `<tr><td colspan="5">Sin instancias.</td></tr>`;
     }
 
-    document.getElementById("formInstancia")?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const file = document.getElementById("instPdf").files?.[0];
-      const pdfBase64 = file ? await readFileBase64(file) : null;
-      const fecha = document.getElementById("instFecha").value;
+    document.getElementById("formInstancia")?.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const fechaEnvio = document.getElementById("instFecha").value || hoyIso();
+      const esTransparencia = document.getElementById("instTransparencia")?.checked ? 1 : 0;
+      const plazoDias = Number(document.getElementById("instPlazoDias")?.value || 30);
+      const diasAviso = Number(document.getElementById("instDiasAviso")?.value || 5);
+      const fechaLimite = document.getElementById("instFechaLimite")?.value || sumarDiasIso(fechaEnvio, plazoDias);
+
       const instancia = {
         id: 0,
-        organismo: document.getElementById("instOrganismo").value.trim(),
-        fecha_envio: fecha,
+        organismo: document.getElementById("instOrg").value.trim(),
+        fecha_envio: fechaEnvio,
         asunto: document.getElementById("instAsunto").value.trim(),
-        descripcion: document.getElementById("instDescripcion").value.trim(),
-        es_transparencia: document.getElementById("instTransparencia").checked,
-        plazo_dias: Number(document.getElementById("instPlazo").value || 30),
-        dias_aviso: Number(document.getElementById("instAviso").value || 5),
-        fecha_limite_transparencia: null,
+        descripcion: "",
+        es_transparencia: esTransparencia,
+        plazo_dias: plazoDias,
+        dias_aviso: diasAviso,
+        fecha_limite_transparencia: fechaLimite,
         directorio_ref: configActual?.directorio_instancias_pdf || "instancias_organismos",
-        pdf_nombre: file ? file.name : null,
+        pdf_nombre: null,
         pdf_ruta: null,
-        estado: document.getElementById("instEstado").value,
-        ejercicio: Number(fecha.slice(0, 4)) || null,
-        expediente_ref: document.getElementById("instExpediente").value.trim() || null,
-        etiquetas: document.getElementById("instEtiquetas").value.split(",").map((s) => s.trim()).filter(Boolean),
+        estado: "Presentada",
+        ejercicio: null,
+        expediente_ref: null,
+        etiquetas: [],
       };
-      await tauriInvoke("insert_instancia", { instancia, pdfBase64 });
-      e.target.reset();
-      document.getElementById("instFecha").value = todayIso();
-      setStatus("Instancia guardada.");
-      await cargarInstancias();
+      const instFile = document.getElementById("instPdfFile")?.files?.[0] || null;
+      const pdfBase64 = instFile ? await fileToBase64(instFile) : null;
+      if (instFile) instancia.pdf_nombre = instFile.name;
+      await runAction(async () => {
+        await tauriInvoke("insert_instancia", { instancia, pdfBase64 });
+        ev.target.reset();
+        document.getElementById("instFecha").value = hoyIso();
+        document.getElementById("instPlazoDias").value = "30";
+        document.getElementById("instDiasAviso").value = "5";
+        document.getElementById("instFechaLimite").dataset.manual = "";
+        actualizarLimiteInstancia();
+        await cargarInstancias();
+      }, { okMsg: "Instancia registrada.", errMsg: "Error guardando instancia" });
     });
 
-    window.borrarInstanciaUI = async (instanciaId) => {
-      await tauriInvoke("delete_instancia", { instanciaId });
-      if (instanciaSeleccionadaId === instanciaId) {
-        instanciaSeleccionadaId = null;
-        document.getElementById("detalleInstanciaV020").style.display = "none";
-      }
-      await cargarInstancias();
-    };
-
-    window.abrirExpedienteInstancia = async (instanciaId) => {
-      const inst = instanciasCache.find((i) => i.id === instanciaId);
-      if (!inst) return;
-      instanciaSeleccionadaId = instanciaId;
-      document.getElementById("detalleInstanciaV020").style.display = "block";
-      document.getElementById("tituloInstanciaActiva").textContent =
-        `Expediente #${inst.id} — ${inst.organismo} (${inst.asunto})`;
-      document.getElementById("instEstadoEdit").value = inst.estado || "Presentada";
-      document.getElementById("instExpedienteEdit").value = inst.expediente_ref || "";
-      document.getElementById("instEtiquetasEdit").value = (inst.etiquetas || []).join(", ");
-      document.getElementById("eventoFecha").value = todayIso();
-      await refrescarEventosInstancia(instanciaId);
-    };
-
-    async function refrescarEventosInstancia(instanciaId) {
-      const eventos = await tauriInvoke("list_instancia_eventos", { instanciaId });
-      document.getElementById("listaEventosInstancia").innerHTML = eventos.length
-        ? eventos.map((ev) => `
-            <li>
-              <strong>[${escapeHtml(ev.fecha)}] ${escapeHtml(ev.tipo)}</strong>: ${escapeHtml(ev.resumen)}
-              ${ev.ruta_adjunto_pdf ? ` — <code>${escapeHtml(ev.ruta_adjunto_pdf)}</code>` : ""}
-              <button type="button" onclick="borrarEventoInstancia(${ev.id})">Eliminar</button>
-            </li>
-          `).join("")
-        : `<li>Sin eventos en este expediente.</li>`;
-    }
-
-    window.borrarEventoInstancia = async (eventoId) => {
-      await tauriInvoke("delete_instancia_evento", { eventoId });
-      if (instanciaSeleccionadaId) await refrescarEventosInstancia(instanciaSeleccionadaId);
-    };
-
-    document.getElementById("btnGuardarMetaInstancia")?.addEventListener("click", async () => {
-      if (!instanciaSeleccionadaId) return;
-      await tauriInvoke("actualizar_instancia_estado_y_etiquetas", {
-        instanciaId: instanciaSeleccionadaId,
-        estado: document.getElementById("instEstadoEdit").value,
-        expedienteRef: document.getElementById("instExpedienteEdit").value.trim() || null,
-        etiquetas: document.getElementById("instEtiquetasEdit").value.split(",").map((s) => s.trim()).filter(Boolean),
-      });
-      setStatus("Estado y etiquetas actualizados.");
-      await cargarInstancias();
+    // Actas y Comunicados
+    document.getElementById("actaPdfFile")?.addEventListener("change", (ev) => {
+      const f = ev.target.files?.[0];
+      document.getElementById("actaPdfNombrePreview").textContent = f ? `PDF: ${f.name}` : "Sin PDF adjunto";
     });
 
-    document.getElementById("formEventoInstancia")?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      if (!instanciaSeleccionadaId) return;
-      const file = document.getElementById("eventoPdf").files?.[0];
-      const pdfBase64 = file ? await readFileBase64(file) : null;
-      await tauriInvoke("insert_instancia_evento", {
-        instanciaId: instanciaSeleccionadaId,
-        fecha: document.getElementById("eventoFecha").value,
-        tipo: document.getElementById("eventoTipo").value,
-        resumen: document.getElementById("eventoResumen").value.trim(),
-        pdfBase64,
-        pdfNombre: file ? file.name : null,
-      });
-      document.getElementById("eventoResumen").value = "";
-      document.getElementById("eventoPdf").value = "";
-      await refrescarEventosInstancia(instanciaSeleccionadaId);
-    });
-
-    ["filtroOrganismo", "filtroEjercicio", "filtroEstado", "filtroEtiqueta"].forEach((id) => {
-      const fn = () => renderInstancias(filtrarInstanciasLocal(instanciasCache));
-      document.getElementById(id)?.addEventListener("input", fn);
-      document.getElementById(id)?.addEventListener("change", fn);
-    });
-
-    // Actas y comunicados
-    let actasCache = [];
-    async function cargarActasYComunicados() {
-      const [actas, coms] = await Promise.all([tauriInvoke("list_actas"), tauriInvoke("list_comunicados")]);
-      actasCache = actas;
-      document.getElementById("comActa").innerHTML = `<option value="">Ninguna</option>` +
-        actas.map((a) => `<option value="${a.id}">${escapeHtml(a.titulo)}</option>`).join("");
-
-      document.querySelector("#tablaActas tbody").innerHTML = actas.length
-        ? actas.map((a) => `
-            <tr>
-              <td>${a.id}</td><td>${escapeHtml(a.fecha)}</td><td>${escapeHtml(a.titulo)}</td>
-              <td>${escapeHtml(a.tipo)}</td><td>${a.pdf_nombre ? `<code>${escapeHtml(a.pdf_nombre)}</code>` : "-"}</td>
-              <td><button type="button" class="danger" onclick="borrarActaUI(${a.id})">Borrar</button></td>
-            </tr>
-          `).join("")
+    async function cargarActas() {
+      actasCache = await tauriInvoke("list_actas");
+      const tbody = document.querySelector("#tablaActas tbody");
+      if (!tbody) return;
+      tbody.innerHTML = actasCache.length
+        ? actasCache.map((a) => {
+            const pdfLabel = a.pdf_nombre ? escapeHtml(a.pdf_nombre) : (a.pdf_ruta ? "PDF" : "-");
+            const rutaAttr = escapeHtml(a.pdf_ruta || "");
+            return `
+              <tr>
+                <td>${escapeHtml(a.fecha)}</td>
+                <td><strong>${escapeHtml(a.titulo)}</strong></td>
+                <td>${escapeHtml(a.tipo)}</td>
+                <td><span class="muted">${escapeHtml(a.asistentes || "")}</span><br>${escapeHtml(a.acuerdos || "")}</td>
+                <td>${pdfLabel}</td>
+                <td>
+                  ${a.pdf_ruta ? `<button type="button" data-open-pdf="${rutaAttr}">Abrir PDF</button>` : ""}
+                </td>
+              </tr>
+            `;
+          }).join("")
         : `<tr><td colspan="6">Sin actas.</td></tr>`;
-
-      document.querySelector("#tablaComunicados tbody").innerHTML = coms.length
-        ? coms.map((c) => `
-            <tr>
-              <td>${escapeHtml(c.fecha)}</td><td>${escapeHtml(c.asunto)}</td><td>${escapeHtml(c.canal)}</td>
-              <td>${escapeHtml(c.acta_titulo || "-")}</td>
-              <td><button type="button" class="danger" onclick="borrarComunicadoUI(${c.id})">Borrar</button></td>
-            </tr>
-          `).join("")
-        : `<tr><td colspan="5">Sin comunicados.</td></tr>`;
     }
 
-    document.getElementById("formActa")?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const file = document.getElementById("actaPdf").files?.[0];
-      const pdfBase64 = file ? await readFileBase64(file) : null;
+    document.querySelector("#tablaActas tbody")?.addEventListener("click", async (ev) => {
+      const btn = ev.target.closest("button[data-open-pdf]");
+      if (!btn) return;
+      const ruta = btn.dataset.openPdf;
+      if (!ruta) return;
+      await runAction(async () => {
+        await tauriInvoke("abrir_archivo_sistema", { rutaArchivo: ruta }).catch(async () => {
+          await tauriInvoke("abrir_ruta", { ruta });
+        });
+      }, { okMsg: "Abriendo PDF...", errMsg: "No se pudo abrir el PDF", targetId: "actaEstado" });
+    });
+
+    document.getElementById("formActa")?.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const fileInput = document.getElementById("actaPdfFile");
+      const file = fileInput?.files?.[0] || null;
+      let pdfBase64 = null;
+      let pdfNombre = null;
+      if (file) {
+        pdfBase64 = await fileToBase64(file);
+        pdfNombre = file.name;
+      }
       const acta = {
         id: 0,
         titulo: document.getElementById("actaTitulo").value.trim(),
         tipo: document.getElementById("actaTipo").value.trim() || "Asamblea General",
-        fecha: document.getElementById("actaFecha").value,
+        fecha: document.getElementById("actaFecha").value || hoyIso(),
         asistentes: document.getElementById("actaAsistentes").value.trim(),
         acuerdos: document.getElementById("actaAcuerdos").value.trim(),
         directorio_ref: configActual?.directorio_actas_pdf || "actas_asamblea",
-        pdf_nombre: file ? file.name : null,
+        pdf_nombre: pdfNombre,
         pdf_ruta: null,
       };
-      await tauriInvoke("insert_acta", { acta, pdfBase64 });
-      e.target.reset();
-      document.getElementById("actaFecha").value = todayIso();
-      await cargarActasYComunicados();
+      await runAction(async () => {
+        await tauriInvoke("insert_acta", { acta, pdfBase64 });
+        ev.target.reset();
+        document.getElementById("actaFecha").value = hoyIso();
+        document.getElementById("actaPdfNombrePreview").textContent = "Sin PDF adjunto";
+        await cargarActas();
+      }, { okMsg: "Acta guardada.", errMsg: "Error guardando acta", targetId: "actaEstado" });
     });
 
-    window.borrarActaUI = async (actaId) => {
-      await tauriInvoke("delete_acta", { actaId });
-      await cargarActasYComunicados();
-    };
-
-    document.getElementById("formComunicado")?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const actaSel = document.getElementById("comActa");
-      const actaId = actaSel.value ? Number(actaSel.value) : null;
-      const actaObj = actasCache.find((a) => a.id === actaId);
-      const comunicado = {
-        id: 0,
-        asunto: document.getElementById("comAsunto").value.trim(),
-        fecha: document.getElementById("comFecha").value,
-        canal: document.getElementById("comCanal").value.trim() || "Correo electrónico",
-        acta_id: actaId,
-        acta_titulo: actaObj?.titulo || null,
-        mensaje: document.getElementById("comMensaje").value.trim(),
-      };
-      await tauriInvoke("insert_comunicado", { comunicado });
-      e.target.reset();
-      document.getElementById("comFecha").value = todayIso();
-      await cargarActasYComunicados();
-    });
-
-    window.borrarComunicadoUI = async (comunicadoId) => {
-      await tauriInvoke("delete_comunicado", { comunicadoId });
-      await cargarActasYComunicados();
-    };
-
-    // Informes CSV
-    async function cargarInformesEmitidos() {
-      const items = await tauriInvoke("list_informes_emitidos");
-      document.querySelector("#tablaInformesEmitidos tbody").innerHTML = items.length
-        ? items.map((i) => `
+    async function cargarComunicados() {
+      comunicadosCache = await tauriInvoke("list_comunicados").catch(() => comunicadosCache);
+      const tbody = document.querySelector("#tablaComunicados tbody");
+      if (!tbody) return;
+      tbody.innerHTML = comunicadosCache.length
+        ? comunicadosCache.map((c) => `
             <tr>
-              <td>${escapeHtml(i.generado_en || "")}</td><td>${escapeHtml(i.tipo)}</td>
-              <td>${i.ejercicio ?? "-"}</td><td>${escapeHtml(String(i.formato || "").toUpperCase())}</td>
-              <td><code>${escapeHtml(i.ruta_archivo || "")}</code></td>
+              <td>${escapeHtml(c.fecha)}</td>
+              <td>${escapeHtml(c.asunto)}</td>
+              <td>${escapeHtml(c.mensaje || c.cuerpo || c.contenido || "")}</td>
             </tr>
           `).join("")
-        : `<tr><td colspan="5">Sin informes emitidos.</td></tr>`;
+        : `<tr><td colspan="3">Sin comunicados.</td></tr>`;
     }
 
-    document.getElementById("btnExportarCsv")?.addEventListener("click", async () => {
-      const tipo = document.getElementById("csvTipo").value;
-      const ejRaw = document.getElementById("csvEjercicio").value.trim();
-      const proyRaw = document.getElementById("csvProyectoId").value.trim();
-      const rutaInput = document.getElementById("csvRuta");
-      let rutaArchivo = rutaInput.value.trim();
-      if (!rutaArchivo && window.__TAURI__?.dialog?.save) {
-        rutaArchivo = await window.__TAURI__.dialog.save({
-          defaultPath: `${tipo}_${ejRaw || "todos"}.csv`,
-          filters: [{ name: "CSV (Excel)", extensions: ["csv"] }],
-        });
-        if (rutaArchivo) rutaInput.value = rutaArchivo;
+    document.getElementById("formComunicado")?.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const item = {
+        id: 0,
+        asunto: document.getElementById("comAsunto").value.trim(),
+        fecha: document.getElementById("comFecha").value || hoyIso(),
+        canal: "Correo electrónico",
+        acta_id: null,
+        acta_titulo: null,
+        mensaje: document.getElementById("comCuerpo").value.trim(),
+      };
+      await runAction(async () => {
+        const saved = await tauriInvoke("insert_comunicado", { comunicado: item }).catch(() => null);
+        if (!saved) comunicadosCache.push({ ...item, id: Date.now() });
+        ev.target.reset();
+        document.getElementById("comFecha").value = hoyIso();
+        await cargarComunicados();
+      }, { okMsg: "Comunicado guardado.", errMsg: "Error guardando comunicado", targetId: "actaEstado" });
+    });
+
+    // Informes
+    function seleccionarInforme(item) {
+      informeSeleccionado = item || null;
+      document.getElementById("informeSeleccionadoRuta").value = item?.ruta_archivo || "";
+      if (item?.tipo) document.getElementById("informeTipo").value = item.tipo;
+      if (item?.formato) document.getElementById("informeFormato").value = item.formato;
+      if (item) {
+        setFieldMsg("informeEstado", `Seleccionado #${item.id}: ${item.ruta_archivo || ""}`);
       }
-      if (!rutaArchivo) {
-        document.getElementById("csvEstado").textContent = "Indica una ruta de destino.";
+    }
+
+    async function cargarInformesEmitidos() {
+      informesCache = await tauriInvoke("list_informes_emitidos");
+      const tbody = document.querySelector("#tablaInformes tbody");
+      if (!tbody) return;
+      tbody.innerHTML = informesCache.length
+        ? informesCache.map((r) => `
+            <tr>
+              <td>${r.id}</td>
+              <td>${escapeHtml(r.generado_en)}</td>
+              <td>${escapeHtml(r.tipo)}</td>
+              <td>${escapeHtml(r.formato)}</td>
+              <td><code>${escapeHtml(r.ruta_archivo || "")}</code></td>
+              <td>
+                <button type="button" data-inf-action="select" data-inf-id="${r.id}">Seleccionar</button>
+                <button type="button" class="primary" data-inf-action="preview" data-inf-id="${r.id}">Ver</button>
+              </td>
+            </tr>
+          `).join("")
+        : `<tr><td colspan="6">Sin informes emitidos.</td></tr>`;
+
+      if (informeSeleccionado) {
+        const match = informesCache.find((x) => Number(x.id) === Number(informeSeleccionado.id));
+        if (match) seleccionarInforme(match);
+      }
+    }
+
+    document.querySelector("#tablaInformes tbody")?.addEventListener("click", async (ev) => {
+      const btn = ev.target.closest("button[data-inf-action]");
+      if (!btn) return;
+      const id = Number(btn.dataset.infId);
+      const item = informesCache.find((x) => Number(x.id) === id);
+      if (!item) return;
+
+      seleccionarInforme(item);
+      if (btn.dataset.infAction === "preview") {
+        await abrirVistaPreviaInforme(item);
+      }
+    });
+
+    async function abrirVistaPreviaInforme(item) {
+      if (!item?.ruta_archivo) {
+        setFieldMsg("informeEstado", "No hay ruta de archivo para este informe.", true);
         return;
       }
-      const res = await tauriInvoke("exportar_informe_csv", {
-        tipo,
-        rutaArchivo,
-        ejercicio: ejRaw ? Number(ejRaw) : null,
-        proyectoId: proyRaw ? Number(proyRaw) : null,
-      });
-      document.getElementById("csvEstado").textContent =
-        `Exportadas ${res.filas_exportadas} filas en ${res.ruta_archivo}`;
-      await cargarInformesEmitidos();
+      await runAction(async () => {
+        const contenido = await tauriInvoke("leer_informe", { rutaArchivo: item.ruta_archivo })
+          .catch(() => null);
+        const pre = document.getElementById("informeVistaPrevia");
+        pre.style.display = "block";
+        pre.textContent = contenido ?? `Informe #${item.id} (${item.tipo}, ${item.formato})\nRuta: ${item.ruta_archivo}`;
+      }, { errMsg: "Error leyendo informe", targetId: "informeEstado" });
+    }
+
+    document.getElementById("btnGenerarInforme")?.addEventListener("click", async () => {
+      const tipo = document.getElementById("informeTipo").value;
+      const formato = document.getElementById("informeFormato").value;
+      const rutaSalida = document.getElementById("informeRuta").value.trim() || null;
+
+      await runAction(async () => {
+        const res = await tauriInvoke("generar_informe", { tipo, formato, rutaSalida });
+        const ruta = typeof res === "string" ? res : (res?.ruta_archivo || rutaSalida || "");
+        setFieldMsg("informeEstado", `Informe generado: ${ruta}`);
+        await cargarInformesEmitidos();
+        if (ruta) {
+          const found = informesCache.find((x) => x.ruta_archivo === ruta) || { id: 0, tipo, formato, ruta_archivo: ruta };
+          seleccionarInforme(found);
+        }
+      }, { okMsg: "Informe generado.", errMsg: "Error generando informe", targetId: "informeEstado" });
+    });
+
+    document.getElementById("btnRefrescarInformes")?.addEventListener("click", () =>
+      runAction(cargarInformesEmitidos, { errMsg: "Error cargando informes", targetId: "informeEstado" })
+    );
+
+    document.getElementById("btnAbrirInforme")?.addEventListener("click", async () => {
+      const ruta = document.getElementById("informeSeleccionadoRuta").value.trim();
+      if (!ruta) {
+        setFieldMsg("informeEstado", "Selecciona primero un informe de la tabla.", true);
+        return;
+      }
+      await abrirVistaPreviaInforme(informeSeleccionado || { id: 0, ruta_archivo: ruta });
+    });
+
+    document.getElementById("btnBorrarInforme")?.addEventListener("click", async () => {
+      if (!informeSeleccionado?.id) {
+        setFieldMsg("informeEstado", "Selecciona primero un informe de la tabla.", true);
+        return;
+      }
+      if (!confirm(`¿Eliminar el registro del informe #${informeSeleccionado.id}?`)) return;
+      await runAction(async () => {
+        await tauriInvoke("eliminar_informe_emitido", { id: informeSeleccionado.id });
+        informeSeleccionado = null;
+        document.getElementById("informeSeleccionadoRuta").value = "";
+        document.getElementById("informeVistaPrevia").style.display = "none";
+        await cargarInformesEmitidos();
+      }, { okMsg: "Registro de informe eliminado.", errMsg: "Error eliminando informe", targetId: "informeEstado" });
     });
 
     // Backups y mantenimiento
+    function fmtBytes(n) {
+      const b = Number(n || 0);
+      if (b < 1024) return `${b} B`;
+      if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`;
+      return `${(b / (1024 * 1024)).toFixed(2)} MB`;
+    }
+
+    async function cargarBackups() {
+      const carpeta = document.getElementById("carpetaBackups")?.value.trim() || null;
+      const items = await tauriInvoke("listar_backups", { carpeta });
+      const tbody = document.querySelector("#tablaBackups tbody");
+      if (!tbody) return;
+
+      tbody.innerHTML = items.length
+        ? items.map((b) => {
+            const estado = b.formato === "db"
+              ? (b.integridad_ok
+                  ? `<span class="badge ok">SQLite OK</span>`
+                  : `<span class="badge danger">No válido</span>`)
+              : `<span class="badge">ZIP</span>`;
+            const rutaAttr = escapeHtml(b.ruta);
+            return `
+              <tr>
+                <td><strong>${escapeHtml(b.nombre)}</strong><br><span class="muted"><code>${escapeHtml(b.ruta)}</code></span></td>
+                <td>${escapeHtml(b.formato.toUpperCase())}</td>
+                <td>${fmtBytes(b.tamano_bytes)}</td>
+                <td>${escapeHtml(b.modificado_en)}</td>
+                <td>${estado}</td>
+                <td>
+                  <button type="button" data-action="select" data-ruta="${rutaAttr}">Seleccionar</button>
+                  <button type="button" class="primary" data-action="restore" data-ruta="${rutaAttr}">Restaurar</button>
+                  <button type="button" class="danger" data-action="delete" data-ruta="${rutaAttr}">Borrar</button>
+                </td>
+              </tr>
+            `;
+          }).join("")
+        : `<tr><td colspan="6">No hay backups (.db o .zip) en la carpeta.</td></tr>`;
+    }
+
+    document.querySelector("#tablaBackups tbody")?.addEventListener("click", async (ev) => {
+      const btn = ev.target.closest("button[data-action]");
+      if (!btn) return;
+      const action = btn.dataset.action;
+      const rutaOrigen = btn.dataset.ruta;
+      if (!rutaOrigen) return;
+
+      if (action === "select") {
+        document.getElementById("rutaBackup").value = rutaOrigen;
+        setFieldMsg("backupEstado", `Seleccionado: ${rutaOrigen}`);
+      } else if (action === "restore") {
+        await restaurarBackupRuta(rutaOrigen);
+      } else if (action === "delete") {
+        if (!confirm(`¿Eliminar este fichero de backup?\n${rutaOrigen}`)) return;
+        await runAction(async () => {
+          await tauriInvoke("eliminar_backup", { rutaArchivo: rutaOrigen });
+          await cargarBackups();
+        }, { okMsg: "Backup eliminado.", errMsg: "Error eliminando backup", targetId: "backupEstado" });
+      }
+    });
+
+    async function restaurarBackupRuta(rutaOrigen) {
+      if (!confirm(`¿Restaurar la base de datos desde:\n${rutaOrigen}?`)) return;
+      document.getElementById("rutaBackup").value = rutaOrigen;
+      await runAction(async () => {
+        await tauriInvoke("restaurar_backup", { rutaOrigen });
+        setFieldMsg("backupEstado", "Base de datos restaurada. Recargando...");
+        await Promise.all([
+          cargarConfiguracion(),
+          cargarSocios(),
+          cargarCuotasPendientes(),
+          cargarContabilidad(),
+          cargarBancos(),
+          cargarProyectos(),
+          cargarActivos(),
+          cargarPrestamos(),
+          cargarInstancias(),
+          cargarActas(),
+          cargarComunicados(),
+          cargarInformesEmitidos(),
+          cargarBackups(),
+        ]);
+      }, { okMsg: "Base de datos restaurada.", errMsg: "Error restaurando backup", targetId: "backupEstado" });
+    }
+
+    document.getElementById("btnRefrescarBackups")?.addEventListener("click", () =>
+      runAction(cargarBackups, { errMsg: "Error listando backups", targetId: "backupEstado" })
+    );
+
     document.getElementById("btnCrearBackupDb")?.addEventListener("click", async () => {
       const rutaDestino = document.getElementById("rutaBackup").value.trim();
-      if (!rutaDestino) return;
-      await tauriInvoke("crear_backup", { rutaDestino });
-      document.getElementById("backupEstado").textContent = `Backup DB creado en ${rutaDestino}`;
+      if (!rutaDestino) {
+        setFieldMsg("backupEstado", "Indica una ruta de destino para el backup.", true);
+        return;
+      }
+      await runAction(async () => {
+        await tauriInvoke("crear_backup", { rutaDestino });
+        setFieldMsg("backupEstado", `Backup DB creado en ${rutaDestino}`);
+        await cargarBackups();
+      }, { okMsg: "Backup DB creado.", errMsg: "Error creando backup DB", targetId: "backupEstado" });
     });
 
     document.getElementById("btnCrearBackupZip")?.addEventListener("click", async () => {
       const rutaZip = document.getElementById("rutaBackup").value.trim();
-      if (!rutaZip) return;
-      const res = await tauriInvoke("crear_backup_zip_con_db", {
-        rutaZip,
-        directorioActasRef: configActual?.directorio_actas_pdf || "actas_asamblea",
-        actas: actasCache,
-        comunicados: [],
-      });
-      document.getElementById("backupEstado").textContent =
-        `ZIP creado en ${res.ruta_zip} (${res.pdfs_incluidos} PDFs, ${res.total_actas} actas)`;
+      if (!rutaZip) {
+        setFieldMsg("backupEstado", "Indica una ruta de destino para el ZIP.", true);
+        return;
+      }
+      await runAction(async () => {
+        const res = await tauriInvoke("crear_backup_zip_con_db", {
+          rutaZip,
+          directorioActasRef: configActual?.directorio_actas_pdf || "actas_asamblea",
+          actas: actasCache,
+          comunicados: comunicadosCache,
+        });
+        setFieldMsg("backupEstado", `ZIP creado en ${res.ruta_zip} (${res.pdfs_incluidos} PDFs, ${res.total_actas} actas)`);
+        await cargarBackups();
+      }, { okMsg: "Backup ZIP creado.", errMsg: "Error creando backup ZIP", targetId: "backupEstado" });
     });
 
     document.getElementById("btnRestaurarBackup")?.addEventListener("click", async () => {
       const rutaOrigen = document.getElementById("rutaBackup").value.trim();
-      if (!rutaOrigen) return;
-      await tauriInvoke("restaurar_backup", { rutaOrigen });
-      document.getElementById("backupEstado").textContent = "Base de datos restaurada. Recargando...";
-      await Promise.all([
-        cargarConfiguracion(), cargarSocios(), cargarCuotasPendientes(),
-        cargarContabilidad(), cargarBancos(), cargarProyectos(),
-        cargarActivosYPrestamos(), cargarInstancias(), cargarActasYComunicados(),
+      if (!rutaOrigen) {
+        setFieldMsg("backupEstado", "Indica la ruta del backup a restaurar.", true);
+        return;
+      }
+      await restaurarBackupRuta(rutaOrigen);
+    });
+
+    document.getElementById("btnDesfragmentar")?.addEventListener("click", () =>
+      runAction(async () => {
+        await tauriInvoke("desfragmentar_db");
+        await cargarBackups();
+      }, { okMsg: "Base de datos desfragmentada.", errMsg: "Error desfragmentando DB", targetId: "backupEstado" })
+    );
+
+    window.addEventListener("DOMContentLoaded", () => {
+      const hoy = hoyIso();
+      for (const id of ["socioFechaAlta", "partidaFecha", "proyInicio", "activoFecha", "prestamoFecha", "instFecha", "actaFecha", "comFecha"]) {
+        const el = document.getElementById(id);
+        if (el && !el.value) el.value = hoy;
+      }
+      actualizarLimiteInstancia();
+      Promise.allSettled([
+        cargarConfiguracion(),
+        cargarSocios(),
+        cargarCuotasPendientes(),
+        cargarContabilidad(),
+        cargarBancos(),
+        cargarProyectos(),
+        cargarActivos(),
+        cargarPrestamos(),
+        cargarInstancias(),
+        cargarActas(),
+        cargarComunicados(),
         cargarInformesEmitidos(),
+        cargarBackups(),
       ]);
     });
-
-    document.getElementById("btnDesfragmentar")?.addEventListener("click", async () => {
-      await tauriInvoke("desfragmentar_db");
-      document.getElementById("backupEstado").textContent = "Base de datos desfragmentada.";
-    });
-
-    // Listeners y arranque
-    document.getElementById("buscarSocio")?.addEventListener("input", renderSocios);
-    document.getElementById("btnRecargarSocios")?.addEventListener("click", cargarSocios);
-    document.getElementById("btnRecargarCuotas")?.addEventListener("click", cargarCuotasPendientes);
-    document.getElementById("btnRecargarBancos")?.addEventListener("click", cargarBancos);
-    document.getElementById("btnRecargarInstancias")?.addEventListener("click", cargarInstancias);
-
-    const hoy = todayIso();
-    ["socioFechaAlta", "fechaPagoCuota", "partidaFecha", "proyInicio", "activoFecha", "prestamoFecha", "instFecha", "actaFecha", "comFecha"].forEach((id) => {
-      const el = document.getElementById(id);
-      if (el) el.value = hoy;
-    });
-
-    Promise.all([
-      cargarConfiguracion(),
-      cargarSocios(),
-      cargarCuotasPendientes(),
-      cargarContabilidad(),
-      cargarBancos(),
-      cargarProyectos(),
-      cargarActivosYPrestamos(),
-      cargarInstancias(),
-      cargarActasYComunicados(),
-      cargarInformesEmitidos(),
-    ]).catch((err) => setStatus(`Aviso al cargar: ${err}`));
   </script>
 </body>
 </html>

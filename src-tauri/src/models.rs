@@ -33,6 +33,12 @@ pub struct Socio {
     #[serde(default = "default_es_familia")]
     pub es_familia: bool,
     pub estado: SocioEstado,
+    #[serde(default)]
+    pub motivo_estado: Option<String>,
+    #[serde(default)]
+    pub rgpd_consentimiento_fecha: Option<String>,
+    #[serde(default)]
+    pub rgpd_version: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -46,6 +52,23 @@ impl Default for SocioEstado {
     fn default() -> Self {
         SocioEstado::Activo
     }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SocioHistorialEstado {
+    pub id: i64,
+    pub socio_id: i64,
+    pub estado_anterior: Option<String>,
+    pub estado_nuevo: String,
+    pub motivo: Option<String>,
+    pub fecha: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ResumenMorosidadSocio {
+    pub socio_id: i64,
+    pub cuotas_pendientes: i64,
+    pub deuda_total: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -110,11 +133,15 @@ pub struct MovimientoBancario {
     #[serde(default)]
     pub socio_nombre: Option<String>,
     #[serde(default)]
+    pub cuota_id: Option<i64>,
+    #[serde(default)]
     pub ordenante: Option<String>,
     #[serde(default)]
     pub referencia_externa: Option<String>,
     #[serde(default = "default_estado_conciliacion")]
     pub estado_conciliacion: String,
+    #[serde(default)]
+    pub fingerprint: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

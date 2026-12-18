@@ -1,12 +1,27 @@
 use crate::*;
+use chrono::{DateTime, Local, Utc};
 use rusqlite::{params, Connection};
+use serde::Serialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::fs;
+use std::fs::{self, File};
+use std::io::Read;
 use std::path::PathBuf;
+use std::time::UNIX_EPOCH;
+use zip::ZipArchive;
 
 pub struct Database {
     conn: Connection,
     base_dir: PathBuf,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BackupInfo {
+    pub nombre: String,
+    pub ruta: String,
+    pub formato: String,
+    pub tamano_bytes: u64,
+    pub modificado_en: String,
+    pub integridad_ok: Option<bool>,
 }
 
 #[derive(Debug, Clone)]
@@ -17,6 +32,10 @@ pub struct MovimientoNorma43Draft {
     pub referencia_externa: Option<String>,
     pub importe: f64,
     pub tipo: String,
+}
+
+fn hoy_iso() -> String {
+    Local::now().format("%Y-%m-%d").to_string()
 }
 
 fn clean_opt_string(s: &str) -> Option<String> {
@@ -30,6 +49,67 @@ fn clean_opt_string(s: &str) -> Option<String> {
 
 fn clean_opt_option_string(opt: &Option<String>) -> Option<String> {
     opt.as_ref().and_then(|s| clean_opt_string(s))
+}
+
+fn fnv1a_64_update(mut hash: u64, bytes: &[u8]) -> u64 {
+    const PRIME: u64 = 0x0000_0100_0000_01B3;
+    for &b in bytes {
+        hash ^= b as u64;
+        hash = hash.wrapping_mul(PRIME);
+    }
+    hash
+}
+
+fn calcular_fingerprint(
+    fecha: &str,
+    tipo: &str,
+    importe: f64,
+    referencia_externa: Option<&str>,
+    concepto: &str,
+) -> String {
+    let centimos = (importe.abs() * 100.0).round() as i64;
+    let concepto_norm = concepto
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase();
+    let ref_norm = referencia_externa.unwrap_or("").trim().to_lowercase();
+    let payload = format!(
+        "{}|{}|{}|{}|{}",
+        fecha.trim(),
+        tipo.trim().to_lowercase(),
+        centimos,
+        ref_norm,
+        concepto_norm
+    );
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    hash = fnv1a_64_update(hash, payload.as_bytes());
+    format!("fp_{:016x}", hash)
+}
+
+fn parsear_linea_csv(linea: &str, sep: char) -> Vec<String> {
+    let mut campos = Vec::new();
+    let mut actual = String::new();
+    let mut en_comillas = false;
+    let mut chars = linea.chars().peekable();
+
+    while let Some(c) = chars.next() {
+        if c == '"' {
+            if en_comillas && chars.peek() == Some(&'"') {
+                actual.push('"');
+                chars.next();
+            } else {
+                en_comillas = !en_comillas;
+            }
+        } else if c == sep && !en_comillas {
+            campos.push(actual.trim().to_string());
+            actual.clear();
+        } else {
+            actual.push(c);
+        }
+    }
+    campos.push(actual.trim().to_string());
+    campos
 }
 
 fn table_exists(conn: &Connection, table: &str) -> Result<bool, rusqlite::Error> {
@@ -146,6 +226,10 @@ impl Database {
         self.base_dir.join("asociacion.db")
     }
 
+    pub fn backups_dir(&self) -> PathBuf {
+        self.base_dir.join("backups")
+    }
+
     fn init_schema(&mut self) -> Result<(), rusqlite::Error> {
         self.conn.execute_batch("PRAGMA foreign_keys = ON;")?;
         self.conn.execute_batch(SCHEMA)?;
@@ -172,6 +256,7 @@ impl Database {
             ],
         )?;
         self.run_migrations_v020()?;
+        self.run_migrations_v030()?;
         Ok(())
     }
 
@@ -303,6 +388,49 @@ impl Database {
         Ok(())
     }
 
+    fn run_migrations_v030(&self) -> Result<(), rusqlite::Error> {
+        if table_exists(&self.conn, "movimientos_bancarios")? {
+            ensure_column(&self.conn, "movimientos_bancarios", "fingerprint", "TEXT")?;
+            ensure_column(
+                &self.conn,
+                "movimientos_bancarios",
+                "cuota_id",
+                "INTEGER REFERENCES cuotas(id)",
+            )?;
+            self.conn.execute_batch(
+                "
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_mov_fingerprint
+                    ON movimientos_bancarios(fingerprint)
+                    WHERE fingerprint IS NOT NULL;
+                ",
+            )?;
+        }
+
+        if table_exists(&self.conn, "socios")? {
+            ensure_column(&self.conn, "socios", "motivo_estado", "TEXT")?;
+            ensure_column(&self.conn, "socios", "rgpd_consentimiento_fecha", "TEXT")?;
+            ensure_column(&self.conn, "socios", "rgpd_version", "TEXT")?;
+        }
+
+        self.conn.execute_batch(
+            "
+            CREATE TABLE IF NOT EXISTS socio_historial_estados (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                socio_id INTEGER NOT NULL REFERENCES socios(id) ON DELETE CASCADE,
+                estado_anterior TEXT,
+                estado_nuevo TEXT NOT NULL,
+                motivo TEXT,
+                fecha TEXT NOT NULL DEFAULT (date('now'))
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_socio_historial_socio
+                ON socio_historial_estados(socio_id, id DESC);
+            ",
+        )?;
+
+        Ok(())
+    }
+
     pub fn asignar_numero_recibo(&self, ejercicio: i32) -> Result<String, rusqlite::Error> {
         let tx = self.conn.unchecked_transaction()?;
         tx.execute(
@@ -326,22 +454,206 @@ impl Database {
         Ok(format!("REC-{}-{:04}", ejercicio, numero))
     }
 
-    pub fn crear_backup(&self, ruta_destino: &str) -> Result<(), rusqlite::Error> {
-        let escaped = ruta_destino.replace('\'', "''");
+    pub fn crear_backup(&self, ruta_destino: &str) -> Result<(), String> {
+        let trimmed = ruta_destino.trim();
+        if trimmed.is_empty() {
+            return Err("La ruta de destino del backup está vacía".to_string());
+        }
+        let mut destino = PathBuf::from(trimmed);
+        if destino.is_relative() && destino.parent().map(|p| p.as_os_str().is_empty()).unwrap_or(true) {
+            destino = self.backups_dir().join(destino);
+        }
+        if destino.exists() {
+            if destino.is_dir() {
+                return Err("La ruta de destino es una carpeta, indica un fichero .db".to_string());
+            }
+            fs::remove_file(&destino)
+                .map_err(|e| format!("No se pudo reemplazar el fichero existente: {}", e))?;
+        }
+        if let Some(parent) = destino.parent() {
+            if !parent.as_os_str().is_empty() {
+                fs::create_dir_all(parent)
+                    .map_err(|e| format!("No se pudo crear el directorio de backup: {}", e))?;
+            }
+        }
+        let _ = self.conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+        let escaped = destino.to_string_lossy().replace('\'', "''");
         let sql = format!("VACUUM INTO '{}'", escaped);
-        self.conn.execute_batch(&sql)?;
+        self.conn
+            .execute_batch(&sql)
+            .map_err(|e| format!("Error ejecutando VACUUM INTO: {}", e))?;
         Ok(())
     }
 
+    pub fn listar_backups(&self, carpeta_opcional: Option<&str>) -> Result<Vec<BackupInfo>, String> {
+        let dir = match carpeta_opcional.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(r) => PathBuf::from(r),
+            None => self.backups_dir(),
+        };
+        if !dir.exists() {
+            return Ok(Vec::new());
+        }
+        let entries = fs::read_dir(&dir)
+            .map_err(|e| format!("No se pudo leer la carpeta de backups: {}", e))?;
+
+        let mut lista = Vec::new();
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            let ext = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or("")
+                .to_lowercase();
+            if ext != "db" && ext != "zip" {
+                continue;
+            }
+            let Ok(meta) = entry.metadata() else {
+                continue;
+            };
+            let modificado_en = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| {
+                    DateTime::<Local>::from(UNIX_EPOCH + d)
+                        .format("%Y-%m-%d %H:%M:%S")
+                        .to_string()
+                })
+                .unwrap_or_default();
+
+            let integridad_ok = if ext == "db" {
+                Connection::open(&path)
+                    .and_then(|c| {
+                        c.query_row("PRAGMA integrity_check;", params![], |r| {
+                            r.get::<_, String>(0)
+                        })
+                    })
+                    .map(|v| v.eq_ignore_ascii_case("ok"))
+                    .ok()
+            } else {
+                None
+            };
+
+            lista.push(BackupInfo {
+                nombre: path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_default(),
+                ruta: path.to_string_lossy().to_string(),
+                formato: ext,
+                tamano_bytes: meta.len(),
+                modificado_en,
+                integridad_ok,
+            });
+        }
+
+        lista.sort_by(|a, b| {
+            b.modificado_en
+                .cmp(&a.modificado_en)
+                .then_with(|| a.nombre.cmp(&b.nombre))
+        });
+        Ok(lista)
+    }
+
+    pub fn eliminar_backup(&self, ruta_archivo: &str) -> Result<(), String> {
+        let path = PathBuf::from(ruta_archivo.trim());
+        if !path.exists() || !path.is_file() {
+            return Err("El fichero de backup no existe".to_string());
+        }
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("")
+            .to_lowercase();
+        if ext != "db" && ext != "zip" {
+            return Err("Solo se pueden eliminar ficheros de backup .db o .zip".to_string());
+        }
+        fs::remove_file(&path).map_err(|e| format!("No se pudo eliminar el backup: {}", e))
+    }
+
     pub fn restaurar_backup(&mut self, ruta_origen: &str) -> Result<(), String> {
+        let origen = PathBuf::from(ruta_origen.trim());
+        if !origen.exists() || !origen.is_file() {
+            return Err(format!("El fichero de backup no existe: {}", ruta_origen));
+        }
+
+        let ext = origen
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("")
+            .to_lowercase();
+
+        let (origen_db, temp_extraido) = if ext == "zip" {
+            let file = File::open(&origen)
+                .map_err(|e| format!("No se pudo abrir el ZIP de backup: {}", e))?;
+            let mut archive = ZipArchive::new(file)
+                .map_err(|e| format!("El fichero ZIP no es válido: {}", e))?;
+            let mut entry = archive
+                .by_name("asociacion.db")
+                .map_err(|e| format!("El ZIP no contiene asociacion.db: {}", e))?;
+            let mut buf = Vec::new();
+            entry
+                .read_to_end(&mut buf)
+                .map_err(|e| format!("Error leyendo asociacion.db del ZIP: {}", e))?;
+            let temp_path = std::env::temp_dir().join(format!(
+                "restore_asociacion_{}_{}.db",
+                std::process::id(),
+                Utc::now().timestamp_millis()
+            ));
+            fs::write(&temp_path, &buf)
+                .map_err(|e| format!("Error escribiendo DB temporal desde ZIP: {}", e))?;
+            (temp_path.clone(), Some(temp_path))
+        } else {
+            (origen, None)
+        };
+
+        let cand_res = Connection::open(&origen_db).and_then(|cand_conn| {
+            let integrity: String =
+                cand_conn.query_row("PRAGMA integrity_check;", params![], |row| row.get(0))?;
+            Ok(integrity)
+        });
+
+        let integrity = match cand_res {
+            Ok(v) => v,
+            Err(e) => {
+                if let Some(t) = temp_extraido {
+                    let _ = fs::remove_file(t);
+                }
+                return Err(format!("Error verificando integridad del backup: {}", e));
+            }
+        };
+
+        if !integrity.eq_ignore_ascii_case("ok") {
+            if let Some(t) = temp_extraido {
+                let _ = fs::remove_file(t);
+            }
+            return Err(format!("El backup falló integrity_check: {}", integrity));
+        }
+
         let _ = self.conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
         let destino = self.db_path();
         if let Some(parent) = destino.parent() {
             fs::create_dir_all(parent)
                 .map_err(|e| format!("No se pudo crear el directorio de datos: {}", e))?;
         }
-        fs::copy(ruta_origen, &destino)
-            .map_err(|e| format!("Error al copiar el fichero de backup: {}", e))?;
+
+        let pre_backup = destino.with_extension(format!(
+            "pre_restore_{}.bak",
+            Utc::now().format("%Y%m%d_%H%M%S")
+        ));
+        if destino.exists() {
+            let _ = fs::copy(&destino, &pre_backup);
+        }
+
+        let copy_res = fs::copy(&origen_db, &destino);
+        if let Some(t) = temp_extraido {
+            let _ = fs::remove_file(t);
+        }
+        copy_res.map_err(|e| format!("Error al copiar el fichero de backup: {}", e))?;
+
         let conn = Connection::open(&destino)
             .map_err(|e| format!("Error al reabrir la base de datos: {}", e))?;
         self.conn = conn;
@@ -480,9 +792,17 @@ impl Database {
 
     pub fn insert_socio(&self, socio: &Socio) -> Result<(), rusqlite::Error> {
         let periodicidad = if socio.periodicidad_cuota == 2 { 2 } else { 1 };
+        let estado_str = match socio.estado {
+            SocioEstado::Activo => "Activo",
+            SocioEstado::Inactivo => "Inactivo",
+            SocioEstado::Suspension => "Suspension",
+        };
         self.conn.execute(
-            "INSERT INTO socios (nombre, apellidos, dni, email, telefono, direccion, fecha_alta, fecha_baja, cuota_mensual, periodicidad_cuota, es_familia, estado)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+            "INSERT INTO socios (
+                nombre, apellidos, dni, email, telefono, direccion, fecha_alta, fecha_baja,
+                cuota_mensual, periodicidad_cuota, es_familia, estado,
+                motivo_estado, rgpd_consentimiento_fecha, rgpd_version
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
             params![
                 socio.nombre.trim(),
                 socio.apellidos.trim(),
@@ -495,19 +815,27 @@ impl Database {
                 socio.cuota_mensual,
                 periodicidad,
                 socio.es_familia,
-                match socio.estado {
-                    SocioEstado::Activo => "Activo",
-                    SocioEstado::Inactivo => "Inactivo",
-                    SocioEstado::Suspension => "Suspension",
-                }
+                estado_str,
+                clean_opt_option_string(&socio.motivo_estado),
+                clean_opt_option_string(&socio.rgpd_consentimiento_fecha),
+                clean_opt_option_string(&socio.rgpd_version),
             ],
         )?;
+        let id = self.conn.last_insert_rowid();
+        let _ = self.conn.execute(
+            "INSERT INTO socio_historial_estados (socio_id, estado_anterior, estado_nuevo, motivo, fecha)
+             VALUES (?1, NULL, ?2, ?3, ?4)",
+            params![id, estado_str, clean_opt_option_string(&socio.motivo_estado), socio.fecha_alta.trim()],
+        );
         Ok(())
     }
 
     pub fn list_socios(&self) -> Result<Vec<Socio>, rusqlite::Error> {
         let mut stmt = self.conn.prepare(
-            "SELECT id, nombre, apellidos, dni, email, telefono, direccion, fecha_alta, fecha_baja, cuota_mensual, periodicidad_cuota, es_familia, estado FROM socios ORDER BY apellidos, nombre",
+            "SELECT id, nombre, apellidos, dni, email, telefono, direccion, fecha_alta, fecha_baja,
+                    cuota_mensual, periodicidad_cuota, es_familia, estado,
+                    motivo_estado, rgpd_consentimiento_fecha, rgpd_version
+             FROM socios ORDER BY apellidos, nombre",
         )?;
         let rows = stmt.query_map(params![], |row| {
             Ok(Socio {
@@ -528,6 +856,120 @@ impl Database {
                     "Inactivo" => SocioEstado::Inactivo,
                     _ => SocioEstado::Suspension,
                 },
+                motivo_estado: row.get(13)?,
+                rgpd_consentimiento_fecha: row.get(14)?,
+                rgpd_version: row.get(15)?,
+            })
+        })?;
+        rows.collect()
+    }
+
+    pub fn cambiar_estado_socio(
+        &self,
+        socio_id: i64,
+        estado: &str,
+        motivo: Option<&str>,
+        fecha_baja: Option<&str>,
+    ) -> Result<(), String> {
+        let estado_nuevo = match estado.trim() {
+            "Activo" => "Activo",
+            "Inactivo" => "Inactivo",
+            "Suspension" | "Suspensión" => "Suspension",
+            other => return Err(format!("Estado de socio no válido: {}", other)),
+        };
+        let estado_anterior: String = self
+            .conn
+            .query_row(
+                "SELECT estado FROM socios WHERE id = ?1",
+                params![socio_id],
+                |row| row.get(0),
+            )
+            .map_err(|e| format!("Socio no encontrado: {}", e))?;
+
+        let motivo_limpio = motivo.and_then(clean_opt_string);
+        let hoy = hoy_iso();
+        let fecha_baja_final = if estado_nuevo == "Activo" {
+            None
+        } else {
+            fecha_baja
+                .and_then(clean_opt_string)
+                .or_else(|| Some(hoy.clone()))
+        };
+
+        self.conn
+            .execute(
+                "UPDATE socios
+                 SET estado = ?1, motivo_estado = ?2, fecha_baja = ?3
+                 WHERE id = ?4",
+                params![estado_nuevo, motivo_limpio, fecha_baja_final, socio_id],
+            )
+            .map_err(|e| format!("Error actualizando estado del socio: {}", e))?;
+
+        let fecha_hist = fecha_baja_final.clone().unwrap_or(hoy);
+        self.conn
+            .execute(
+                "INSERT INTO socio_historial_estados (socio_id, estado_anterior, estado_nuevo, motivo, fecha)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![socio_id, estado_anterior, estado_nuevo, motivo_limpio, fecha_hist],
+            )
+            .map_err(|e| format!("Error registrando historial de socio: {}", e))?;
+        Ok(())
+    }
+
+    pub fn actualizar_rgpd_socio(
+        &self,
+        socio_id: i64,
+        fecha_consentimiento: Option<&str>,
+        version: Option<&str>,
+    ) -> Result<(), String> {
+        let fecha_limpia = fecha_consentimiento.and_then(clean_opt_string);
+        let version_limpia = version.and_then(clean_opt_string);
+        self.conn
+            .execute(
+                "UPDATE socios
+                 SET rgpd_consentimiento_fecha = ?1, rgpd_version = ?2
+                 WHERE id = ?3",
+                params![fecha_limpia, version_limpia, socio_id],
+            )
+            .map_err(|e| format!("Error actualizando RGPD del socio: {}", e))?;
+        Ok(())
+    }
+
+    pub fn list_socio_historial_estados(
+        &self,
+        socio_id: i64,
+    ) -> Result<Vec<SocioHistorialEstado>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, socio_id, estado_anterior, estado_nuevo, motivo, fecha
+             FROM socio_historial_estados WHERE socio_id = ?1 ORDER BY id DESC",
+        )?;
+        let rows = stmt.query_map(params![socio_id], |row| {
+            Ok(SocioHistorialEstado {
+                id: row.get(0)?,
+                socio_id: row.get(1)?,
+                estado_anterior: row.get(2)?,
+                estado_nuevo: row.get(3)?,
+                motivo: row.get(4)?,
+                fecha: row.get(5)?,
+            })
+        })?;
+        rows.collect()
+    }
+
+    pub fn list_resumen_morosidad_socios(
+        &self,
+    ) -> Result<Vec<ResumenMorosidadSocio>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT socio_id, COUNT(*), COALESCE(SUM(importe), 0)
+             FROM cuotas
+             WHERE estado IN ('Pendiente', 'Atrasada')
+             GROUP BY socio_id",
+        )?;
+        let rows = stmt.query_map(params![], |row| {
+            Ok(ResumenMorosidadSocio {
+                socio_id: row.get(0)?,
+                cuotas_pendientes: row.get(1)?,
+                deuda_total: row.get(2)?,
             })
         })?;
         rows.collect()
@@ -572,13 +1014,129 @@ impl Database {
         })?;
         rows.collect()
     }
+	
+	pub fn update_socio(&self, socio: &Socio) -> Result<(), String> {
+        if socio.id <= 0 {
+            return Err("ID de socio no válido para editar".to_string());
+        }
+
+        let periodicidad = if socio.periodicidad_cuota == 2 { 2 } else { 1 };
+        let estado_str = match socio.estado {
+            SocioEstado::Activo => "Activo",
+            SocioEstado::Inactivo => "Inactivo",
+            SocioEstado::Suspension => "Suspension",
+        };
+
+        let estado_anterior: String = self
+            .conn
+            .query_row(
+                "SELECT estado FROM socios WHERE id = ?1",
+                params![socio.id],
+                |row| row.get(0),
+            )
+            .map_err(|e| format!("Socio no encontrado: {}", e))?;
+
+        let fecha_baja_limpia = clean_opt_option_string(&socio.fecha_baja);
+        let motivo_limpio = clean_opt_option_string(&socio.motivo_estado);
+        let rgpd_fecha_limpia = clean_opt_option_string(&socio.rgpd_consentimiento_fecha);
+        let rgpd_ver_limpia = clean_opt_option_string(&socio.rgpd_version);
+
+        self.conn
+            .execute(
+                "UPDATE socios SET
+                    nombre = ?1,
+                    apellidos = ?2,
+                    dni = ?3,
+                    email = ?4,
+                    telefono = ?5,
+                    direccion = ?6,
+                    fecha_alta = ?7,
+                    fecha_baja = ?8,
+                    cuota_mensual = ?9,
+                    periodicidad_cuota = ?10,
+                    es_familia = ?11,
+                    estado = ?12,
+                    motivo_estado = ?13,
+                    rgpd_consentimiento_fecha = ?14,
+                    rgpd_version = ?15
+                 WHERE id = ?16",
+                params![
+                    socio.nombre.trim(),
+                    socio.apellidos.trim(),
+                    clean_opt_string(&socio.dni).unwrap_or_default(),
+                    clean_opt_string(&socio.email).unwrap_or_default(),
+                    clean_opt_string(&socio.telefono).unwrap_or_default(),
+                    clean_opt_string(&socio.direccion).unwrap_or_default(),
+                    socio.fecha_alta.trim(),
+                    fecha_baja_limpia,
+                    socio.cuota_mensual,
+                    periodicidad,
+                    socio.es_familia,
+                    estado_str,
+                    motivo_limpio,
+                    rgpd_fecha_limpia,
+                    rgpd_ver_limpia,
+                    socio.id,
+                ],
+            )
+            .map_err(|e| format!("Error actualizando socio: {}", e))?;
+
+        if estado_anterior != estado_str {
+            let fecha_hist = fecha_baja_limpia.unwrap_or_else(hoy_iso);
+            self.conn
+                .execute(
+                    "INSERT INTO socio_historial_estados (socio_id, estado_anterior, estado_nuevo, motivo, fecha)
+                     VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![socio.id, estado_anterior, estado_str, motivo_limpio, fecha_hist],
+                )
+                .map_err(|e| format!("Error registrando cambio de estado en historial: {}", e))?;
+        }
+
+        Ok(())
+    }
+
+
+    pub fn insert_cuota(&self, cuota: &Cuota) -> Result<(), rusqlite::Error> {
+        let estado_str = match cuota.estado {
+            EstadoCuota::Pendiente => "Pendiente",
+            EstadoCuota::Pagada => "Pagada",
+            EstadoCuota::Atrasada => "Atrasada",
+        };
+        let forma_str = match cuota.forma_pago {
+            FormaPago::Efectivo => "Efectivo",
+            FormaPago::Transferencia => "Transferencia",
+            FormaPago::Bizum => "Bizum",
+            FormaPago::Tarjeta => "Tarjeta",
+        };
+        self.conn.execute(
+            "INSERT INTO cuotas (
+                socio_id, socio_nombre, importe, mes, año, fecha_pago, estado,
+                referencia_bancaria, forma_pago, numero_recibo, fecha_emision_recibo, ruta_recibo_pdf
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+            params![
+                cuota.socio_id,
+                cuota.socio_nombre,
+                cuota.importe,
+                cuota.mes,
+                cuota.año,
+                cuota.fecha_pago,
+                estado_str,
+                cuota.referencia_bancaria,
+                forma_str,
+                cuota.numero_recibo,
+                cuota.fecha_emision_recibo,
+                cuota.ruta_recibo_pdf,
+            ],
+        )?;
+        Ok(())
+    }
 
     pub fn list_cuotas_pendientes(&self) -> Result<Vec<Cuota>, rusqlite::Error> {
         let mut stmt = self.conn.prepare(
             "SELECT id, socio_id, socio_nombre, importe, mes, año, fecha_pago, estado,
                     referencia_bancaria, forma_pago, numero_recibo, fecha_emision_recibo, ruta_recibo_pdf
              FROM cuotas
-             WHERE estado = 'Pendiente'",
+             WHERE estado IN ('Pendiente', 'Atrasada')",
         )?;
         let rows = stmt.query_map(params![], |row| {
             Ok(Cuota {
@@ -614,7 +1172,7 @@ impl Database {
             .split('-')
             .next()
             .and_then(|s| s.trim().parse::<i32>().ok())
-            .unwrap_or(2026);
+            .unwrap_or_else(|| Local::now().format("%Y").to_string().parse().unwrap_or(2026));
         let numero_recibo = self.asignar_numero_recibo(anio_pago)?;
         self.conn.execute(
             "UPDATE cuotas
@@ -720,6 +1278,13 @@ impl Database {
         rows.collect()
     }
 
+
+    pub fn eliminar_informe_emitido(&self, id: i64) -> Result<(), rusqlite::Error> {
+        self.conn
+            .execute("DELETE FROM informes_emitidos WHERE id = ?1", params![id])?;
+        Ok(())
+    }
+
     pub fn insert_partida(&self, partida: &Partida) -> Result<(), rusqlite::Error> {
         let proyecto_id_limpio = partida.proyecto_id.filter(|&id| id > 0);
         self.conn.execute(
@@ -804,10 +1369,17 @@ impl Database {
 
     pub fn get_resumen_anual(&self) -> Result<Vec<ResumenAnual>, rusqlite::Error> {
         let mut mapa: BTreeMap<String, (f64, f64, f64)> = BTreeMap::new();
+        let anio_defecto = Local::now().format("%Y").to_string();
 
         let partidas = self.list_partidas()?;
         for p in partidas {
-            let anio = p.fecha.split('-').next().unwrap_or("2026").trim().to_string();
+            let anio = p
+                .fecha
+                .split('-')
+                .next()
+                .unwrap_or(&anio_defecto)
+                .trim()
+                .to_string();
             let entry = mapa.entry(anio).or_insert((0.0, 0.0, 0.0));
             match p.tipo {
                 TipoPartida::Ingreso => entry.0 += p.importe,
@@ -864,12 +1436,14 @@ impl Database {
             |row| row.get(0),
         )?;
         let saldo_cuenta: f64 = self.conn.query_row(
-            "SELECT COALESCE(SUM(CASE WHEN tipo = 'Entrada' THEN importe ELSE -importe END), 0) FROM movimientos_bancarios",
+            "SELECT COALESCE(SUM(CASE WHEN tipo = 'Entrada' THEN importe ELSE -importe END), 0)
+             FROM movimientos_bancarios
+             WHERE estado_conciliacion != 'ignorado'",
             params![],
             |row| row.get(0),
         )?;
         Ok(Balance {
-            fecha: "2026-12-18".to_string(),
+            fecha: hoy_iso(),
             activo_total: saldo_cuenta,
             pasivo_total: 0.0,
             patrimonio_neto: (total_ingresos - total_gastos) + saldo_cuenta,
@@ -904,7 +1478,7 @@ impl Database {
         let mut stmt = self.conn.prepare(
             "SELECT m.id, m.fecha, m.concepto, m.importe, m.tipo, m.cuenta_origen, m.cuenta_destino,
                     m.socio_id, TRIM(COALESCE(s.nombre, '') || ' ' || COALESCE(s.apellidos, '')),
-                    m.ordenante, m.referencia_externa, m.estado_conciliacion
+                    m.cuota_id, m.ordenante, m.referencia_externa, m.estado_conciliacion, m.fingerprint
              FROM movimientos_bancarios m
              LEFT JOIN socios s ON s.id = m.socio_id
              ORDER BY m.fecha DESC, m.id DESC",
@@ -925,11 +1499,13 @@ impl Database {
                 cuenta_destino: row.get(6)?,
                 socio_id: row.get(7)?,
                 socio_nombre,
-                ordenante: row.get(9)?,
-                referencia_externa: row.get(10)?,
+                cuota_id: row.get(9)?,
+                ordenante: row.get(10)?,
+                referencia_externa: row.get(11)?,
                 estado_conciliacion: row
-                    .get::<_, Option<String>>(11)?
+                    .get::<_, Option<String>>(12)?
                     .unwrap_or_else(|| "sin_asignar".to_string()),
+                fingerprint: row.get(13)?,
             })
         })?;
         rows.collect()
@@ -942,6 +1518,7 @@ impl Database {
         let aliases = self.cargar_aliases_bancarios()?;
         let socios = self.cargar_socios_busqueda()?;
         let mut importados = 0usize;
+        let mut omitidos = 0usize;
 
         for raw_line in contenido.lines() {
             let line = raw_line.trim();
@@ -953,7 +1530,7 @@ impl Database {
             } else {
                 ','
             };
-            let cols: Vec<&str> = line.split(sep).map(|s| s.trim()).collect();
+            let cols = parsear_linea_csv(line, sep);
             if cols.len() < 3 {
                 continue;
             }
@@ -974,6 +1551,7 @@ impl Database {
                 "Entrada"
             };
             let ordenante_opt = cols.get(4).and_then(|s| clean_opt_string(s));
+            let fp = calcular_fingerprint(&cols[0], tipo_str, importe_val.abs(), None, &cols[1]);
             let combinado = format!("{} {}", cols[1], ordenante_opt.as_deref().unwrap_or(""));
             let socio_sugerido = self.sugerir_socio_id(&combinado, &aliases, &socios);
             let estado = if socio_sugerido.is_some() {
@@ -982,11 +1560,11 @@ impl Database {
                 "sin_asignar"
             };
 
-            self.conn.execute(
-                "INSERT INTO movimientos_bancarios (
+            let inserted = self.conn.execute(
+                "INSERT OR IGNORE INTO movimientos_bancarios (
                     fecha, concepto, importe, tipo, cuenta_origen, cuenta_destino,
-                    socio_id, ordenante, referencia_externa, estado_conciliacion
-                 ) VALUES (?1, ?2, ?3, ?4, NULL, NULL, ?5, ?6, NULL, ?7)",
+                    socio_id, ordenante, referencia_externa, estado_conciliacion, fingerprint
+                 ) VALUES (?1, ?2, ?3, ?4, NULL, NULL, ?5, ?6, NULL, ?7, ?8)",
                 params![
                     cols[0],
                     cols[1],
@@ -994,15 +1572,20 @@ impl Database {
                     tipo_str,
                     socio_sugerido,
                     ordenante_opt,
-                    estado
+                    estado,
+                    fp
                 ],
             )?;
-            importados += 1;
+            if inserted > 0 {
+                importados += 1;
+            } else {
+                omitidos += 1;
+            }
         }
         let balance = self.get_balance()?;
         Ok(ImportacionMovimientosResumen {
             importados,
-            omitidos: 0,
+            omitidos,
             errores: Vec::new(),
             balance,
         })
@@ -1016,8 +1599,16 @@ impl Database {
         let socios = self.cargar_socios_busqueda()?;
         let drafts = parsear_norma43(contenido);
         let mut importados = 0usize;
+        let mut omitidos = 0usize;
 
         for d in drafts {
+            let fp = calcular_fingerprint(
+                &d.fecha,
+                &d.tipo,
+                d.importe.abs(),
+                d.referencia_externa.as_deref(),
+                &d.concepto,
+            );
             let combinado = format!(
                 "{} {} {}",
                 d.concepto,
@@ -1031,11 +1622,11 @@ impl Database {
                 "sin_asignar"
             };
 
-            self.conn.execute(
-                "INSERT INTO movimientos_bancarios (
+            let inserted = self.conn.execute(
+                "INSERT OR IGNORE INTO movimientos_bancarios (
                     fecha, concepto, importe, tipo, cuenta_origen, cuenta_destino,
-                    socio_id, ordenante, referencia_externa, estado_conciliacion
-                 ) VALUES (?1, ?2, ?3, ?4, NULL, NULL, ?5, ?6, ?7, ?8)",
+                    socio_id, ordenante, referencia_externa, estado_conciliacion, fingerprint
+                 ) VALUES (?1, ?2, ?3, ?4, NULL, NULL, ?5, ?6, ?7, ?8, ?9)",
                 params![
                     d.fecha,
                     d.concepto,
@@ -1044,15 +1635,20 @@ impl Database {
                     socio_sugerido,
                     d.ordenante,
                     d.referencia_externa,
-                    estado
+                    estado,
+                    fp
                 ],
             )?;
-            importados += 1;
+            if inserted > 0 {
+                importados += 1;
+            } else {
+                omitidos += 1;
+            }
         }
         let balance = self.get_balance()?;
         Ok(ImportacionMovimientosResumen {
             importados,
-            omitidos: 0,
+            omitidos,
             errores: Vec::new(),
             balance,
         })
@@ -1071,7 +1667,9 @@ impl Database {
         };
         self.conn.execute(
             "UPDATE movimientos_bancarios
-             SET socio_id = ?1, estado_conciliacion = ?2
+             SET socio_id = ?1,
+                 cuota_id = CASE WHEN ?1 IS NULL THEN NULL ELSE cuota_id END,
+                 estado_conciliacion = ?2
              WHERE id = ?3",
             params![socio_id, estado, movimiento_id],
         )?;
@@ -1098,6 +1696,146 @@ impl Database {
         Ok(())
     }
 
+    pub fn marcar_movimiento_ignorado(
+        &self,
+        movimiento_id: i64,
+        ignorar: bool,
+    ) -> Result<(), rusqlite::Error> {
+        if ignorar {
+            self.conn.execute(
+                "UPDATE movimientos_bancarios
+                 SET estado_conciliacion = 'ignorado'
+                 WHERE id = ?1",
+                params![movimiento_id],
+            )?;
+        } else {
+            self.conn.execute(
+                "UPDATE movimientos_bancarios
+                 SET socio_id = NULL,
+                     cuota_id = NULL,
+                     estado_conciliacion = 'sin_asignar'
+                 WHERE id = ?1",
+                params![movimiento_id],
+            )?;
+        }
+        Ok(())
+    }
+
+    pub fn sugerir_cuotas_para_movimiento(
+        &self,
+        movimiento_id: i64,
+    ) -> Result<Vec<Cuota>, String> {
+        let (socio_id_opt, importe): (Option<i64>, f64) = self
+            .conn
+            .query_row(
+                "SELECT socio_id, importe FROM movimientos_bancarios WHERE id = ?1",
+                params![movimiento_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .map_err(|e| format!("Movimiento no encontrado: {}", e))?;
+
+        let mut cuotas = self
+            .list_cuotas_pendientes()
+            .map_err(|e| format!("Error consultando cuotas: {}", e))?;
+
+        if let Some(sid) = socio_id_opt {
+            cuotas.retain(|c| c.socio_id == sid);
+        }
+        cuotas.sort_by(|a, b| {
+            let da = (a.importe - importe).abs();
+            let db = (b.importe - importe).abs();
+            da.partial_cmp(&db)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.año.cmp(&b.año))
+                .then_with(|| a.mes.cmp(&b.mes))
+        });
+        Ok(cuotas)
+    }
+
+    pub fn conciliar_movimiento_con_cuota(
+        &self,
+        movimiento_id: i64,
+        socio_id: i64,
+        cuota_id_opt: Option<i64>,
+        guardar_alias: bool,
+    ) -> Result<i64, String> {
+        let (fecha_mov, importe_mov, ref_ext): (String, f64, Option<String>) = self
+            .conn
+            .query_row(
+                "SELECT fecha, importe, referencia_externa FROM movimientos_bancarios WHERE id = ?1",
+                params![movimiento_id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .map_err(|e| format!("Movimiento no encontrado: {}", e))?;
+
+        let cuota_id = match cuota_id_opt {
+            Some(cid) => cid,
+            None => {
+                let candidatos = self.sugerir_cuotas_para_movimiento(movimiento_id)?;
+                let match_exacto = candidatos
+                    .iter()
+                    .find(|c| c.socio_id == socio_id && (c.importe - importe_mov).abs() <= 0.02)
+                    .or_else(|| candidatos.iter().find(|c| c.socio_id == socio_id));
+                match match_exacto {
+                    Some(c) => c.id,
+                    None => {
+                        return Err("No hay cuotas pendientes para ese socio.".to_string());
+                    }
+                }
+            }
+        };
+
+        let anio_pago: i32 = fecha_mov
+            .split('-')
+            .next()
+            .and_then(|s| s.trim().parse::<i32>().ok())
+            .unwrap_or_else(|| Local::now().format("%Y").to_string().parse().unwrap_or(2026));
+        let numero_recibo = self
+            .asignar_numero_recibo(anio_pago)
+            .map_err(|e| format!("Error asignando recibo: {}", e))?;
+        let ref_final = ref_ext.unwrap_or_else(|| format!("MOV-{}", movimiento_id));
+
+        self.conn
+            .execute(
+                "UPDATE cuotas
+                 SET estado = 'Pagada',
+                     fecha_pago = ?1,
+                     referencia_bancaria = ?2,
+                     forma_pago = 'Transferencia',
+                     numero_recibo = COALESCE(numero_recibo, ?3),
+                     fecha_emision_recibo = COALESCE(fecha_emision_recibo, ?1)
+                 WHERE id = ?4",
+                params![fecha_mov, ref_final, numero_recibo, cuota_id],
+            )
+            .map_err(|e| format!("Error marcando cuota pagada: {}", e))?;
+
+        self.conn
+            .execute(
+                "UPDATE movimientos_bancarios
+                 SET socio_id = ?1,
+                     cuota_id = ?2,
+                     estado_conciliacion = 'conciliado'
+                 WHERE id = ?3",
+                params![socio_id, cuota_id, movimiento_id],
+            )
+            .map_err(|e| format!("Error actualizando movimiento conciliado: {}", e))?;
+
+        if guardar_alias {
+            self.asignar_socio_movimiento_bancario(movimiento_id, Some(socio_id), true)
+                .map_err(|e| format!("Error guardando alias bancario: {}", e))?;
+            self.conn
+                .execute(
+                    "UPDATE movimientos_bancarios
+                     SET cuota_id = ?1, estado_conciliacion = 'conciliado'
+                     WHERE id = ?2",
+                    params![cuota_id, movimiento_id],
+                )
+                .map_err(|e| format!("Error re-aplicando conciliación tras alias: {}", e))?;
+        }
+
+        Ok(cuota_id)
+    }
+
     fn cargar_aliases_bancarios(&self) -> Result<Vec<(String, i64)>, rusqlite::Error> {
         let mut stmt = self
             .conn
@@ -1119,7 +1857,6 @@ impl Database {
         rows.collect()
     }
 
-    // Resto de métodos de proyectos, activos, instancias, actas y comunicados
     pub fn insert_proyecto(&self, proyecto: &Proyecto) -> Result<(), rusqlite::Error> {
         self.conn.execute(
             "INSERT INTO proyectos (nombre, descripcion, fecha_inicio, fecha_fin, estado, presupuesto) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
@@ -1368,29 +2105,20 @@ impl Database {
             .map_err(|e| format!("Error limpiando etiquetas de instancia: {}", e))?;
         for raw_tag in etiquetas {
             let tag = raw_tag.trim();
-            if tag.is_empty() {
-                continue;
-            }
-            self.conn
-                .execute(
-                    "INSERT INTO etiquetas_instancia (nombre, color) VALUES (?1, NULL) ON CONFLICT(nombre) DO NOTHING",
-                    params![tag],
-                )
-                .map_err(|e| format!("Error guardando etiqueta '{}': {}", tag, e))?;
-            let etiqueta_id: i64 = self
-                .conn
-                .query_row(
-                    "SELECT id FROM etiquetas_instancia WHERE nombre = ?1 COLLATE NOCASE",
-                    params![tag],
-                    |row| row.get(0),
-                )
-                .map_err(|e| format!("Error consultando etiqueta '{}': {}", tag, e))?;
-            self.conn
-                .execute(
-                    "INSERT OR IGNORE INTO instancia_etiquetas (instancia_id, etiqueta_id) VALUES (?1, ?2)",
-                    params![instancia_id, etiqueta_id],
-                )
-                .map_err(|e| format!("Error vinculando etiqueta: {}", e))?;
+            if tag.is_empty() { continue; }
+            self.conn.execute(
+                "INSERT INTO etiquetas_instancia (nombre, color) VALUES (?1, NULL) ON CONFLICT(nombre) DO NOTHING",
+                params![tag],
+            ).map_err(|e| format!("Error guardando etiqueta '{}': {}", tag, e))?;
+            let etiqueta_id: i64 = self.conn.query_row(
+                "SELECT id FROM etiquetas_instancia WHERE nombre = ?1 COLLATE NOCASE",
+                params![tag],
+                |row| row.get(0),
+            ).map_err(|e| format!("Error consultando etiqueta '{}': {}", tag, e))?;
+            self.conn.execute(
+                "INSERT OR IGNORE INTO instancia_etiquetas (instancia_id, etiqueta_id) VALUES (?1, ?2)",
+                params![instancia_id, etiqueta_id],
+            ).map_err(|e| format!("Error vinculando etiqueta: {}", e))?;
         }
         Ok(())
     }
@@ -1748,7 +2476,10 @@ CREATE TABLE IF NOT EXISTS socios (
     cuota_mensual REAL NOT NULL,
     periodicidad_cuota INTEGER NOT NULL DEFAULT 1,
     es_familia INTEGER NOT NULL DEFAULT 1,
-    estado TEXT NOT NULL
+    estado TEXT NOT NULL,
+    motivo_estado TEXT,
+    rgpd_consentimiento_fecha TEXT,
+    rgpd_version TEXT
 );
 
 CREATE TABLE IF NOT EXISTS familiares (
@@ -1790,9 +2521,11 @@ CREATE TABLE IF NOT EXISTS movimientos_bancarios (
     cuenta_origen TEXT,
     cuenta_destino TEXT,
     socio_id INTEGER REFERENCES socios(id),
+    cuota_id INTEGER REFERENCES cuotas(id),
     ordenante TEXT,
     referencia_externa TEXT,
-    estado_conciliacion TEXT NOT NULL DEFAULT 'sin_asignar'
+    estado_conciliacion TEXT NOT NULL DEFAULT 'sin_asignar',
+    fingerprint TEXT
 );
 
 CREATE TABLE IF NOT EXISTS partidas (

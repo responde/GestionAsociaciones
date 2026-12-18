@@ -1,406 +1,107 @@
-use serde::Serialize;
+mod database;
+mod models;
+
+use base64::Engine;
+use chrono::Local;
+use database::{BackupInfo, Database};
+use models::*;
+use serde::{Deserialize, Serialize};
 use std::fs;
-use std::path::PathBuf;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::Mutex;
-use tauri::{Manager, State};
+use tauri::State;
+use zip::write::SimpleFileOptions;
+use zip::ZipWriter;
 
-pub mod database;
-pub mod models;
+pub struct DbState(pub Mutex<Database>);
 
-pub use database::Database;
-pub use models::*;
-
-pub mod backup_zip {
-    use base64::{engine::general_purpose, Engine as _};
-    use serde::{Deserialize, Serialize};
-    use std::fs::{self, File};
-    use std::io::{Read, Write};
-    use std::path::{Path, PathBuf};
-    use std::sync::Mutex;
-    use tauri::State;
-    use zip::write::SimpleFileOptions;
-    use zip::ZipWriter;
-
-    pub struct DbState(pub Mutex<crate::Database>);
-
-    #[derive(Debug, Deserialize)]
-    pub struct ActaZipInput {
-        pub id: Option<i64>,
-        pub titulo: Option<String>,
-        pub tipo: Option<String>,
-        pub fecha: Option<String>,
-        pub asistentes: Option<String>,
-        pub acuerdos: Option<String>,
-        pub directorio_ref: Option<String>,
-        pub pdf_nombre: Option<String>,
-        pub pdf_ruta: Option<String>,
-        pub pdf_data_url: Option<String>,
-    }
-
-    #[derive(Debug, Serialize, Deserialize)]
-    pub struct ComunicadoZipInput {
-        pub id: Option<i64>,
-        pub asunto: Option<String>,
-        pub fecha: Option<String>,
-        pub canal: Option<String>,
-        pub acta_id: Option<i64>,
-        pub acta_titulo: Option<String>,
-        pub mensaje: Option<String>,
-    }
-
-    #[derive(Debug, Serialize)]
-    pub struct ActaManifestItem {
-        pub id: Option<i64>,
-        pub titulo: Option<String>,
-        pub tipo: Option<String>,
-        pub fecha: Option<String>,
-        pub asistentes: Option<String>,
-        pub acuerdos: Option<String>,
-        pub directorio_ref: String,
-        pub pdf_nombre: Option<String>,
-        pub pdf_ruta: Option<String>,
-        pub zip_archivo: Option<String>,
-    }
-
-    #[derive(Debug, Serialize)]
-    pub struct BackupZipManifest {
-        pub generado_en: String,
-        pub base_datos_incluida: String,
-        pub directorio_referencia_actas: String,
-        pub total_actas: usize,
-        pub pdfs_incluidos: usize,
-        pub actas: Vec<ActaManifestItem>,
-        pub comunicados: Vec<ComunicadoZipInput>,
-    }
-
-    #[derive(Debug, Serialize)]
-    pub struct BackupZipResultado {
-        pub ruta_zip: String,
-        pub db_incluida: bool,
-        pub pdfs_incluidos: usize,
-        pub total_actas: usize,
-    }
-
-    fn extraer_bytes_pdf(acta: &ActaZipInput) -> Result<Option<Vec<u8>>, String> {
-        if let Some(ref data_url) = acta.pdf_data_url {
-            let trimmed = data_url.trim();
-            if !trimmed.is_empty() {
-                let b64_part = trimmed.split(',').nth(1).unwrap_or(trimmed);
-                let bytes = general_purpose::STANDARD
-                    .decode(b64_part.trim())
-                    .map_err(|e| format!("Error decodificando PDF base64: {}", e))?;
-                if !bytes.is_empty() {
-                    return Ok(Some(bytes));
-                }
-            }
-        }
-        if let Some(ref ruta_ref) = acta.pdf_ruta {
-            let p = Path::new(ruta_ref);
-            if p.exists() && p.is_file() {
-                let mut buf = Vec::new();
-                File::open(p)
-                    .map_err(|e| format!("No se pudo abrir PDF en {}: {}", ruta_ref, e))?
-                    .read_to_end(&mut buf)
-                    .map_err(|e| format!("Error leyendo PDF en {}: {}", ruta_ref, e))?;
-                return Ok(Some(buf));
-            }
-        }
-        Ok(None)
-    }
-
-    fn sanear_carpeta_zip(dir_ref: &str) -> String {
-        let limpio: String = dir_ref
-            .trim()
-            .chars()
-            .map(|c| match c {
-                '<' | '>' | ':' | '"' | '|' | '?' | '*' => '_',
-                '\\' => '/',
-                other => other,
-            })
-            .collect();
-        let sin_bordes = limpio.trim_matches('/');
-        if sin_bordes.is_empty() {
-            "actas_referencia".to_string()
-        } else {
-            sin_bordes.to_string()
-        }
-    }
-
-    fn sanear_nombre_archivo(nombre: &str) -> String {
-        let limpio: String = nombre
-            .trim()
-            .chars()
-            .map(|c| match c {
-                '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => '_',
-                other => other,
-            })
-            .collect();
-        if limpio.is_empty() {
-            "acta.pdf".to_string()
-        } else {
-            limpio
-        }
-    }
-
-    fn chrono_like_stamp() -> u128 {
-        use std::time::{SystemTime, UNIX_EPOCH};
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_millis())
-            .unwrap_or(0)
-    }
-
-    #[tauri::command]
-    pub fn crear_backup_zip_con_db(
-        db_state: State<'_, DbState>,
-        ruta_zip: String,
-        directorio_actas_ref: Option<String>,
-        actas: Option<Vec<ActaZipInput>>,
-        comunicados: Option<Vec<ComunicadoZipInput>>,
-    ) -> Result<BackupZipResultado, String> {
-        let dir_ref = directorio_actas_ref
-            .unwrap_or_else(|| "actas_asamblea".to_string())
-            .trim()
-            .to_string();
-        let dir_ref_final = if dir_ref.is_empty() {
-            "actas_asamblea".to_string()
-        } else {
-            dir_ref
-        };
-
-        let temp_db_path: PathBuf = std::env::temp_dir().join(format!(
-            "asociacion_snapshot_{}_{}.db",
-            std::process::id(),
-            chrono_like_stamp()
-        ));
-
-        {
-            let db = db_state
-                .0
-                .lock()
-                .map_err(|_| "No se pudo bloquear el estado de la base de datos".to_string())?;
-            let temp_str = temp_db_path.to_string_lossy().to_string();
-            db.crear_backup(&temp_str)
-                .map_err(|e| format!("Error al generar snapshot de asociacion.db: {}", e))?;
-        }
-
-        let db_bytes = fs::read(&temp_db_path).map_err(|e| {
-            let _ = fs::remove_file(&temp_db_path);
-            format!("Error leyendo snapshot temporal de asociacion.db: {}", e)
-        })?;
-        let _ = fs::remove_file(&temp_db_path);
-
-        let zip_file = File::create(&ruta_zip)
-            .map_err(|e| format!("No se pudo crear el archivo ZIP en {}: {}", ruta_zip, e))?;
-        let mut zip = ZipWriter::new(zip_file);
-        let options =
-            SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
-
-        zip.start_file("asociacion.db", options)
-            .map_err(|e| format!("Error iniciando asociacion.db en ZIP: {}", e))?;
-        zip.write_all(&db_bytes)
-            .map_err(|e| format!("Error escribiendo asociacion.db en ZIP: {}", e))?;
-
-        let safe_folder = sanear_carpeta_zip(&dir_ref_final);
-        let actas_entrada = actas.unwrap_or_default();
-        let mut actas_manifest = Vec::with_capacity(actas_entrada.len());
-        let mut pdfs_incluidos = 0usize;
-
-        for (idx, acta) in actas_entrada.into_iter().enumerate() {
-            let raw_name = acta
-                .pdf_nombre
-                .clone()
-                .unwrap_or_else(|| format!("acta_{}.pdf", acta.id.unwrap_or((idx + 1) as i64)));
-            let safe_pdf = sanear_nombre_archivo(&raw_name);
-            let zip_pdf_path = format!("{}/{}", safe_folder, safe_pdf);
-
-            let pdf_bytes_opt = extraer_bytes_pdf(&acta)?;
-            let zip_archivo = if let Some(bytes) = pdf_bytes_opt {
-                zip.start_file(&zip_pdf_path, options)
-                    .map_err(|e| format!("Error añadiendo {} al ZIP: {}", zip_pdf_path, e))?;
-                zip.write_all(&bytes)
-                    .map_err(|e| format!("Error escribiendo {} en ZIP: {}", zip_pdf_path, e))?;
-                pdfs_incluidos += 1;
-                Some(zip_pdf_path)
-            } else {
-                None
-            };
-
-            let dir_acta = acta
-                .directorio_ref
-                .clone()
-                .filter(|s| !s.trim().is_empty())
-                .unwrap_or_else(|| dir_ref_final.clone());
-            let ruta_acta = acta.pdf_ruta.clone().unwrap_or_else(|| {
-                let sep = if dir_acta.contains('\\') {
-                    '\\'
-                } else {
-                    '/'
-                };
-                format!(
-                    "{}{}{}",
-                    dir_acta.trim_end_matches(&['\\', '/'][..]),
-                    sep,
-                    safe_pdf
-                )
-            });
-
-            actas_manifest.push(ActaManifestItem {
-                id: acta.id,
-                titulo: acta.titulo,
-                tipo: acta.tipo,
-                fecha: acta.fecha,
-                asistentes: acta.asistentes,
-                acuerdos: acta.acuerdos,
-                directorio_ref: dir_acta,
-                pdf_nombre: acta.pdf_nombre.or(Some(safe_pdf)),
-                pdf_ruta: Some(ruta_acta),
-                zip_archivo,
-            });
-        }
-
-        let manifest = BackupZipManifest {
-            generado_en: "2026-12-18T00:00:00Z".to_string(),
-            base_datos_incluida: "asociacion.db".to_string(),
-            directorio_referencia_actas: dir_ref_final,
-            total_actas: actas_manifest.len(),
-            pdfs_incluidos,
-            actas: actas_manifest,
-            comunicados: comunicados.unwrap_or_default(),
-        };
-
-        let manifest_json = serde_json::to_string_pretty(&manifest)
-            .map_err(|e| format!("Error serializando manifiesto JSON: {}", e))?;
-
-        zip.start_file("backup_manifest.json", options)
-            .map_err(|e| format!("Error iniciando backup_manifest.json en ZIP: {}", e))?;
-        zip.write_all(manifest_json.as_bytes())
-            .map_err(|e| format!("Error escribiendo backup_manifest.json en ZIP: {}", e))?;
-
-        zip.finish()
-            .map_err(|e| format!("Error finalizando archivo ZIP: {}", e))?;
-
-        let total_actas = manifest.total_actas;
-        Ok(BackupZipResultado {
-            ruta_zip,
-            db_incluida: true,
-            pdfs_incluidos,
-            total_actas,
-        })
-    }
-}
-
-pub use backup_zip::{crear_backup_zip_con_db, BackupZipResultado, DbState};
-
-#[derive(Debug, Serialize)]
-pub struct ReciboCuotaResultado {
-    pub cuota_id: i64,
-    pub numero_recibo: String,
-    pub fecha_emision: String,
-    pub ruta_pdf: String,
-}
-
-#[derive(Debug, Serialize)]
-pub struct ExportacionInformeResultado {
-    pub tipo: String,
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InformeGenerado {
+    pub id: i64,
     pub ruta_archivo: String,
-    pub filas_exportadas: usize,
+    pub tipo: String,
+    pub formato: String,
 }
 
-fn decodificar_pdf_base64(pdf_base64: Option<String>) -> Result<Option<Vec<u8>>, String> {
-    if let Some(b64_raw) = pdf_base64 {
-        let trimmed = b64_raw.trim();
-        if !trimmed.is_empty() {
-            use base64::{engine::general_purpose, Engine as _};
-            let b64_data = trimmed.split(',').nth(1).unwrap_or(trimmed).trim();
-            let decoded = general_purpose::STANDARD
-                .decode(b64_data)
-                .map_err(|e| format!("Error decodificando PDF en base64: {}", e))?;
-            if !decoded.is_empty() {
-                return Ok(Some(decoded));
-            }
-        }
-    }
-    Ok(None)
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BackupZipResultado {
+    pub ruta_zip: String,
+    pub pdfs_incluidos: usize,
+    pub total_actas: usize,
 }
 
-fn escapar_csv_semicolon(valor: &str) -> String {
-    let limpio = valor.replace("\r\n", " ").replace(['\r', '\n'], " ");
-    if limpio.contains(';') || limpio.contains('"') {
-        format!("\"{}\"", limpio.replace('"', "\"\""))
-    } else {
-        limpio
+fn lock_db<'r>(state: &'r State<'_, DbState>) -> Result<std::sync::MutexGuard<'r, Database>, String> {
+    state.0.lock().map_err(|_| "Error bloqueando la base de datos".to_string())
+}
+
+fn decode_base64_archivo(b64: &str) -> Result<Vec<u8>, String> {
+    let trimmed = b64.trim();
+    let payload = trimmed
+        .split_once(",")
+        .map(|(_, rest)| rest)
+        .unwrap_or(trimmed);
+    base64::engine::general_purpose::STANDARD
+        .decode(payload)
+        .map_err(|e| format!("Error decodificando archivo base64: {}", e))
+}
+
+fn abrir_en_sistema(ruta: &Path) -> Result<(), String> {
+    if !ruta.exists() {
+        return Err(format!("El archivo no existe: {}", ruta.display()));
+    }
+
+    #[cfg(target_os = "windows")]
+    let status = Command::new("cmd")
+        .args(["/C", "start", "", &ruta.to_string_lossy()])
+        .status();
+
+    #[cfg(target_os = "macos")]
+    let status = Command::new("open").arg(ruta).status();
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let status = Command::new("xdg-open").arg(ruta).status();
+
+    match status {
+        Ok(s) if s.success() => Ok(()),
+        Ok(s) => Err(format!("El visor del sistema devolvió estado {}", s)),
+        Err(e) => Err(format!("No se pudo lanzar el visor del sistema: {}", e)),
     }
 }
 
-fn escapar_pdf_texto(s: &str) -> String {
-    s.chars()
-        .map(|c| match c {
-            'á' => 'a', 'é' => 'e', 'í' => 'i', 'ó' => 'o', 'ú' => 'u',
-            'Á' => 'A', 'É' => 'E', 'Í' => 'I', 'Ó' => 'O', 'Ú' => 'U',
-            'ñ' => 'n', 'Ñ' => 'N', '€' => 'E',
-            '(' => '[', ')' => ']', '\\' => '/',
-            other if other.is_ascii() => other,
-            _ => ' ',
-        })
-        .collect()
+fn escape_html(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
 }
 
-fn construir_pdf_recibo(
-    asociacion: &str,
-    numero_recibo: &str,
-    fecha_emision: &str,
-    socio_nombre: &str,
-    concepto: &str,
-    importe: f64,
-    forma_pago: &str,
-) -> Vec<u8> {
-    let lineas = [
-        format!("RECIBO DE CUOTA - {}", escapar_pdf_texto(asociacion)),
-        format!("Numero de recibo: {}", escapar_pdf_texto(numero_recibo)),
-        format!("Fecha de emision: {}", escapar_pdf_texto(fecha_emision)),
-        format!("Socio/a: {}", escapar_pdf_texto(socio_nombre)),
-        format!("Concepto: {}", escapar_pdf_texto(concepto)),
-        format!("Importe pagado: {:.2} EUR", importe),
-        format!("Forma de pago: {}", escapar_pdf_texto(forma_pago)),
-        "Estado: PAGADA".to_string(),
-    ];
-
-    let mut stream = String::from("BT\n/F1 12 Tf\n");
-    let mut y = 740;
-    for (idx, linea) in lineas.iter().enumerate() {
-        let size = if idx == 0 { 15 } else { 12 };
-        stream.push_str(&format!("/F1 {} Tf\n60 {} Td\n({}) Tj\n", size, y, linea));
-        y -= if idx == 0 { 36 } else { 24 };
+fn estado_socio_str(estado: &SocioEstado) -> &'static str {
+    match estado {
+        SocioEstado::Activo => "Activo",
+        SocioEstado::Inactivo => "Inactivo",
+        SocioEstado::Suspension => "Suspension",
     }
-    stream.push_str("ET\n");
-
-    let obj1 = "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n";
-    let obj2 = "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n";
-    let obj3 = "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n";
-    let obj4 = format!("4 0 obj\n<< /Length {} >>\nstream\n{}endstream\nendobj\n", stream.len(), stream);
-    let obj5 = "5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n";
-
-    let mut pdf = String::from("%PDF-1.4\n");
-    let mut offsets = Vec::new();
-    for obj in [obj1, obj2, obj3, obj4.as_str(), obj5] {
-        offsets.push(pdf.len());
-        pdf.push_str(obj);
-    }
-
-    let xref_pos = pdf.len();
-    pdf.push_str(&format!("xref\n0 {}\n0000000000 65535 f \n", offsets.len() + 1));
-    for off in offsets {
-        pdf.push_str(&format!("{:010} 00000 n \n", off));
-    }
-    pdf.push_str(&format!("trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{}\n%%EOF\n", xref_pos));
-    pdf.into_bytes()
 }
+
+fn estado_cuota_str(estado: &EstadoCuota) -> &'static str {
+    match estado {
+        EstadoCuota::Pendiente => "Pendiente",
+        EstadoCuota::Pagada => "Pagada",
+        EstadoCuota::Atrasada => "Atrasada",
+    }
+}
+
+// ============================================================================
+// Configuración y Socios
+// ============================================================================
 
 #[tauri::command]
 fn get_configuracion(state: State<'_, DbState>) -> Result<ConfiguracionAsociacion, String> {
-    let db = state.0.lock().map_err(|_| "Error bloqueando DB".to_string())?;
-    db.get_configuracion().map_err(|e| e.to_string())
+    let db = lock_db(&state)?;
+    db.get_configuracion()
+        .map_err(|e| format!("Error leyendo configuración: {}", e))
 }
 
 #[tauri::command]
@@ -410,223 +111,152 @@ fn save_configuracion(
     icono_base64: Option<String>,
     icono_ext: Option<String>,
 ) -> Result<ConfiguracionAsociacion, String> {
-    let icono_bytes_opt = decodificar_pdf_base64(icono_base64)?;
-    let db = state.0.lock().map_err(|_| "Error bloqueando DB".to_string())?;
-    db.save_configuracion(&configuracion, icono_bytes_opt.as_deref(), icono_ext.as_deref())
+    let icono_bytes = icono_base64
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .map(decode_base64_archivo)
+        .transpose()?;
+    let db = lock_db(&state)?;
+    db.save_configuracion(&configuracion, icono_bytes.as_deref(), icono_ext.as_deref())
 }
 
 #[tauri::command]
 fn list_socios(state: State<'_, DbState>) -> Result<Vec<Socio>, String> {
-    let db = state.0.lock().map_err(|_| "Error bloqueando DB".to_string())?;
-    db.list_socios().map_err(|e| e.to_string())
+    let db = lock_db(&state)?;
+    db.list_socios()
+        .map_err(|e| format!("Error listando socios: {}", e))
 }
 
 #[tauri::command]
 fn insert_socio(state: State<'_, DbState>, socio: Socio) -> Result<(), String> {
-    let db = state.0.lock().map_err(|_| "Error bloqueando DB".to_string())?;
-    db.insert_socio(&socio).map_err(|e| e.to_string())
+    let db = lock_db(&state)?;
+    db.insert_socio(&socio)
+        .map_err(|e| format!("Error insertando socio: {}", e))
 }
 
 #[tauri::command]
-fn list_familiares(state: State<'_, DbState>, socio_id: i64) -> Result<Vec<Familiar>, String> {
-    let db = state.0.lock().map_err(|_| "Error bloqueando DB".to_string())?;
-    db.list_familiares(socio_id).map_err(|e| e.to_string())
+fn update_socio(state: State<'_, DbState>, socio: Socio) -> Result<(), String> {
+    let db = lock_db(&state)?;
+    db.update_socio(&socio)
 }
 
-#[tauri::command]
-fn insert_familiar(state: State<'_, DbState>, familiar: Familiar) -> Result<(), String> {
-    let db = state.0.lock().map_err(|_| "Error bloqueando DB".to_string())?;
-    db.insert_familiar(&familiar).map_err(|e| e.to_string())
-}
+// ============================================================================
+// Cuotas, Contabilidad, Bancos, Proyectos y Activos
+// ============================================================================
 
 #[tauri::command]
 fn list_cuotas_pendientes(state: State<'_, DbState>) -> Result<Vec<Cuota>, String> {
-    let db = state.0.lock().map_err(|_| "Error bloqueando DB".to_string())?;
-    db.list_cuotas_pendientes().map_err(|e| e.to_string())
+    let db = lock_db(&state)?;
+    db.list_cuotas_pendientes()
+        .map_err(|e| format!("Error listando cuotas: {}", e))
 }
 
 #[tauri::command]
-fn pagar_cuota(state: State<'_, DbState>, cuota_id: i64, fecha_pago: Option<String>) -> Result<(), String> {
-    let db = state.0.lock().map_err(|_| "Error bloqueando DB".to_string())?;
-    let fecha = fecha_pago.unwrap_or_else(|| "2026-12-18".to_string());
-    db.pagar_cuota(cuota_id, &fecha).map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn emitir_recibo_cuota(
+fn generar_cuotas_mensuales(
     state: State<'_, DbState>,
-    cuota_id: i64,
-    ruta_destino_pdf: Option<String>,
-    fecha_emision: Option<String>,
-) -> Result<ReciboCuotaResultado, String> {
-    let db = state.0.lock().map_err(|_| "Error bloqueando DB".to_string())?;
-    let cuota = db.obtener_cuota_para_recibo(cuota_id).map_err(|e| format!("No se encontró la cuota {}: {}", cuota_id, e))?;
-    let cfg = db.get_configuracion().unwrap_or_default();
-    let fecha = fecha_emision.filter(|s| !s.trim().is_empty()).or_else(|| cuota.fecha_pago.clone()).unwrap_or_else(|| "2026-12-18".to_string());
-    let ejercicio: i32 = fecha.split('-').next().and_then(|s| s.trim().parse::<i32>().ok()).unwrap_or(cuota.año as i32);
-    let numero_recibo = match cuota.numero_recibo.clone() {
-        Some(num) if !num.trim().is_empty() => num,
-        _ => db.asignar_numero_recibo(ejercicio).map_err(|e| format!("Error asignando número de recibo: {}", e))?,
-    };
-    let pdf_bytes = construir_pdf_recibo(
-        &cfg.nombre_asociacion,
-        &numero_recibo,
-        &fecha,
-        &cuota.socio_nombre,
-        &format!("Cuota {:02}/{}", cuota.mes, cuota.año),
-        cuota.importe,
-        &format!("{:?}", cuota.forma_pago),
-    );
-    let ruta_pdf = match ruta_destino_pdf.filter(|s| !s.trim().is_empty()) {
-        Some(ruta) => {
-            let p = PathBuf::from(&ruta);
-            if let Some(parent) = p.parent() {
-                if !parent.as_os_str().is_empty() {
-                    fs::create_dir_all(parent).map_err(|e| format!("Error creando carpeta del recibo: {}", e))?;
-                }
-            }
-            fs::write(&p, &pdf_bytes).map_err(|e| format!("Error escribiendo recibo PDF: {}", e))?;
-            p.to_string_lossy().to_string()
+    mes: u32,
+    ano: u32,
+) -> Result<usize, String> {
+    let db = lock_db(&state)?;
+    let socios = db
+        .list_socios()
+        .map_err(|e| format!("Error leyendo socios: {}", e))?;
+    let pendientes = db
+        .list_cuotas_pendientes()
+        .map_err(|e| format!("Error leyendo cuotas: {}", e))?;
+
+    let mut creadas = 0usize;
+    for s in socios {
+        if s.estado != SocioEstado::Activo || s.cuota_mensual <= 0.0 {
+            continue;
         }
-        None => db.guardar_pdf_en_directorio_con_defecto("recibos_cuotas", "recibos_cuotas", &format!("{}.pdf", numero_recibo), &pdf_bytes)?,
-    };
-    db.guardar_recibo_cuota(cuota_id, &numero_recibo, &fecha, &ruta_pdf).map_err(|e| format!("Error actualizando cuota con recibo: {}", e))?;
-    let _ = db.registrar_informe_emitido("recibo_cuota", Some(ejercicio), None, "pdf", Some(&ruta_pdf));
-    Ok(ReciboCuotaResultado { cuota_id, numero_recibo, fecha_emision: fecha, ruta_pdf })
+        if s.periodicidad_cuota == 2 && mes % 6 != 1 {
+            continue;
+        }
+        let existe = pendientes
+            .iter()
+            .any(|c| c.socio_id == s.id && c.mes == mes && c.año == ano);
+        if existe {
+            continue;
+        }
+        let cuota = Cuota {
+            id: 0,
+            socio_id: s.id,
+            socio_nombre: format!("{}, {}", s.apellidos, s.nombre),
+            importe: s.cuota_mensual,
+            mes,
+            año: ano,
+            fecha_pago: None,
+            estado: EstadoCuota::Pendiente,
+            referencia_bancaria: None,
+            forma_pago: FormaPago::Transferencia,
+            numero_recibo: None,
+            fecha_emision_recibo: None,
+            ruta_recibo_pdf: None,
+        };
+        db.insert_cuota(&cuota)
+            .map_err(|e| format!("Error creando cuota: {}", e))?;
+        creadas += 1;
+    }
+    Ok(creadas)
 }
 
 #[tauri::command]
-fn exportar_informe_csv(
-    state: State<'_, DbState>,
-    tipo: String,
-    ruta_archivo: String,
-    ejercicio: Option<i32>,
-    proyecto_id: Option<i64>,
-) -> Result<ExportacionInformeResultado, String> {
-    let db = state.0.lock().map_err(|_| "Error bloqueando DB".to_string())?;
-    let mut csv = String::from("\u{FEFF}");
-    let mut filas = 0usize;
-
-    match tipo.as_str() {
-        "morosos_cuotas" => {
-            csv.push_str("id;socio_id;socio_nombre;mes;anio;importe;estado;forma_pago;numero_recibo\n");
-            let cuotas = db.list_cuotas_pendientes().map_err(|e| format!("Error consultando cuotas: {}", e))?;
-            for c in cuotas {
-                if let Some(ej) = ejercicio { if c.año as i32 != ej { continue; } }
-                csv.push_str(&format!("{};{};{};{:02};{};{:.2};{:?};{:?};{}\n", c.id, c.socio_id, escapar_csv_semicolon(&c.socio_nombre), c.mes, c.año, c.importe, c.estado, c.forma_pago, escapar_csv_semicolon(c.numero_recibo.as_deref().unwrap_or(""))));
-                filas += 1;
-            }
-        }
-        "balance_anual" => {
-            csv.push_str("anio;ingresos_partidas;gastos_partidas;cuotas_cobradas;resultado_neto\n");
-            let resumen = db.get_resumen_anual().map_err(|e| format!("Error consultando resumen anual: {}", e))?;
-            for r in resumen {
-                if let Some(ej) = ejercicio { if r.anio != ej.to_string() { continue; } }
-                csv.push_str(&format!("{};{:.2};{:.2};{:.2};{:.2}\n", escapar_csv_semicolon(&r.anio), r.ingresos_partidas, r.gastos_partidas, r.cuotas_cobradas, r.resultado_neto));
-                filas += 1;
-            }
-        }
-        "proyectos" => {
-            csv.push_str("proyecto_id;proyecto;presupuesto;ingresos;gastos;saldo;pct_ejecutado\n");
-            let ejec = db.get_ejecucion_proyectos().map_err(|e| format!("Error consultando proyectos: {}", e))?;
-            for p in ejec {
-                if let Some(pid) = proyecto_id { if p.proyecto_id != pid { continue; } }
-                csv.push_str(&format!("{};{};{:.2};{:.2};{:.2};{:.2};{:.2}\n", p.proyecto_id, escapar_csv_semicolon(&p.proyecto_nombre), p.presupuesto, p.ingresos_asociados, p.gastos_asociados, p.saldo_proyecto, p.porcentaje_presupuesto_ejecutado));
-                filas += 1;
-            }
-        }
-        "instancias" => {
-            csv.push_str("id;organismo;fecha_envio;ejercicio;estado;expediente_ref;asunto;etiquetas\n");
-            let instancias = db.list_instancias().map_err(|e| format!("Error consultando instancias: {}", e))?;
-            for inst in instancias {
-                if let Some(ej) = ejercicio { if inst.ejercicio != Some(ej) { continue; } }
-                csv.push_str(&format!("{};{};{};{};{};{};{};{}\n", inst.id, escapar_csv_semicolon(&inst.organismo), escapar_csv_semicolon(&inst.fecha_envio), inst.ejercicio.map(|e| e.to_string()).unwrap_or_default(), escapar_csv_semicolon(&inst.estado), escapar_csv_semicolon(inst.expediente_ref.as_deref().unwrap_or("")), escapar_csv_semicolon(&inst.asunto), escapar_csv_semicolon(&inst.etiquetas.join(", "))));
-                filas += 1;
-            }
-        }
-        _ => return Err(format!("Tipo de informe no soportado: {}", tipo)),
-    }
-
-    let destino = PathBuf::from(&ruta_archivo);
-    if let Some(parent) = destino.parent() {
-        if !parent.as_os_str().is_empty() {
-            fs::create_dir_all(parent).map_err(|e| format!("Error creando carpeta de exportación: {}", e))?;
-        }
-    }
-    fs::write(&destino, csv.as_bytes()).map_err(|e| format!("Error escribiendo CSV: {}", e))?;
-    let ruta_final = destino.to_string_lossy().to_string();
-    let _ = db.registrar_informe_emitido(&tipo, ejercicio, proyecto_id, "csv", Some(&ruta_final));
-    Ok(ExportacionInformeResultado { tipo, ruta_archivo: ruta_final, filas_exportadas: filas })
-}
-
-#[tauri::command]
-fn list_informes_emitidos(state: State<'_, DbState>) -> Result<Vec<InformeEmitido>, String> {
-    let db = state.0.lock().map_err(|_| "Error bloqueando DB".to_string())?;
-    db.list_informes_emitidos().map_err(|e| e.to_string())
+fn pagar_cuota(state: State<'_, DbState>, cuota_id: i64, fecha_pago: String) -> Result<(), String> {
+    let db = lock_db(&state)?;
+    db.pagar_cuota(cuota_id, &fecha_pago)
+        .map_err(|e| format!("Error pagando cuota: {}", e))
 }
 
 #[tauri::command]
 fn get_balance(state: State<'_, DbState>) -> Result<Balance, String> {
-    let db = state.0.lock().map_err(|_| "Error bloqueando DB".to_string())?;
-    db.get_balance().map_err(|e| e.to_string())
+    let db = lock_db(&state)?;
+    db.get_balance()
+        .map_err(|e| format!("Error calculando balance: {}", e))
 }
 
 #[tauri::command]
 fn list_partidas(state: State<'_, DbState>) -> Result<Vec<Partida>, String> {
-    let db = state.0.lock().map_err(|_| "Error bloqueando DB".to_string())?;
-    db.list_partidas().map_err(|e| e.to_string())
+    let db = lock_db(&state)?;
+    db.list_partidas()
+        .map_err(|e| format!("Error listando partidas: {}", e))
 }
 
 #[tauri::command]
 fn insert_partida(state: State<'_, DbState>, partida: Partida) -> Result<(), String> {
-    let db = state.0.lock().map_err(|_| "Error bloqueando DB".to_string())?;
-    db.insert_partida(&partida).map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn get_ejecucion_proyectos(state: State<'_, DbState>) -> Result<Vec<EjecucionProyecto>, String> {
-    let db = state.0.lock().map_err(|_| "Error bloqueando DB".to_string())?;
-    db.get_ejecucion_proyectos().map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn get_resumen_anual(state: State<'_, DbState>) -> Result<Vec<ResumenAnual>, String> {
-    let db = state.0.lock().map_err(|_| "Error bloqueando DB".to_string())?;
-    db.get_resumen_anual().map_err(|e| e.to_string())
+    let db = lock_db(&state)?;
+    db.insert_partida(&partida)
+        .map_err(|e| format!("Error insertando partida: {}", e))
 }
 
 #[tauri::command]
 fn list_movimientos_bancarios(state: State<'_, DbState>) -> Result<Vec<MovimientoBancario>, String> {
-    let db = state.0.lock().map_err(|_| "Error bloqueando DB".to_string())?;
-    db.list_movimientos_bancarios().map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn importar_movimientos_bancarios(state: State<'_, DbState>, contenido: String) -> Result<ImportacionMovimientosResumen, String> {
-    let db = state.0.lock().map_err(|_| "Error bloqueando DB".to_string())?;
-    db.importar_movimientos_csv(&contenido).map_err(|e| e.to_string())
+    let db = lock_db(&state)?;
+    db.list_movimientos_bancarios()
+        .map_err(|e| format!("Error listando movimientos: {}", e))
 }
 
 #[tauri::command]
 fn importar_extracto_bancario(
     state: State<'_, DbState>,
     contenido: String,
-    formato: Option<String>,
+    formato: String,
 ) -> Result<ImportacionMovimientosResumen, String> {
-    let db = state.0.lock().map_err(|_| "Error bloqueando DB".to_string())?;
-    let fmt = formato.unwrap_or_else(|| "auto".to_string()).to_lowercase();
-    let es_n43 = match fmt.as_str() {
-        "n43" | "norma43" | "c43" => true,
-        "csv" => false,
-        _ => contenido.lines().any(|l| {
-            let t = l.trim_end_matches('\r');
-            t.len() >= 62 && (t.starts_with("11") || t.starts_with("22") || t.starts_with("33"))
-        }),
-    };
+    let db = lock_db(&state)?;
+    let fmt = formato.trim().to_lowercase();
+    let es_n43 = fmt == "norma43"
+        || fmt == "n43"
+        || (fmt == "auto"
+            && contenido
+                .lines()
+                .any(|l| l.starts_with("22") && l.len() >= 48));
+
     if es_n43 {
-        db.importar_movimientos_norma43(&contenido).map_err(|e| e.to_string())
+        db.importar_movimientos_norma43(&contenido)
+            .map_err(|e| format!("Error importando Norma 43: {}", e))
     } else {
-        db.importar_movimientos_csv(&contenido).map_err(|e| e.to_string())
+        db.importar_movimientos_csv(&contenido)
+            .map_err(|e| format!("Error importando CSV: {}", e))
     }
 }
 
@@ -635,247 +265,612 @@ fn asignar_socio_movimiento_bancario(
     state: State<'_, DbState>,
     movimiento_id: i64,
     socio_id: Option<i64>,
-    guardar_alias: Option<bool>,
+    guardar_alias: bool,
 ) -> Result<(), String> {
-    let db = state.0.lock().map_err(|_| "Error bloqueando DB".to_string())?;
-    db.asignar_socio_movimiento_bancario(movimiento_id, socio_id, guardar_alias.unwrap_or(false))
-        .map_err(|e| e.to_string())
+    let db = lock_db(&state)?;
+    db.asignar_socio_movimiento_bancario(movimiento_id, socio_id, guardar_alias)
+        .map_err(|e| format!("Error asignando socio al movimiento: {}", e))
 }
 
 #[tauri::command]
-fn list_proyectos(state: State<'_, DbState>) -> Result<Vec<Proyecto>, String> {
-    let db = state.0.lock().map_err(|_| "Error bloqueando DB".to_string())?;
-    db.list_proyectos().map_err(|e| e.to_string())
+fn marcar_movimiento_ignorado(
+    state: State<'_, DbState>,
+    movimiento_id: i64,
+    ignorar: bool,
+) -> Result<(), String> {
+    let db = lock_db(&state)?;
+    db.marcar_movimiento_ignorado(movimiento_id, ignorar)
+        .map_err(|e| format!("Error actualizando estado del movimiento: {}", e))
+}
+
+#[tauri::command]
+fn sugerir_cuotas_para_movimiento(
+    state: State<'_, DbState>,
+    movimiento_id: i64,
+) -> Result<Vec<Cuota>, String> {
+    let db = lock_db(&state)?;
+    db.sugerir_cuotas_para_movimiento(movimiento_id)
+}
+
+#[tauri::command]
+fn conciliar_movimiento_con_cuota(
+    state: State<'_, DbState>,
+    movimiento_id: i64,
+    socio_id: i64,
+    cuota_id: Option<i64>,
+    guardar_alias: bool,
+) -> Result<i64, String> {
+    let db = lock_db(&state)?;
+    db.conciliar_movimiento_con_cuota(movimiento_id, socio_id, cuota_id, guardar_alias)
+}
+
+#[tauri::command]
+fn get_ejecucion_proyectos(state: State<'_, DbState>) -> Result<Vec<EjecucionProyecto>, String> {
+    let db = lock_db(&state)?;
+    db.get_ejecucion_proyectos()
+        .map_err(|e| format!("Error consultando proyectos: {}", e))
 }
 
 #[tauri::command]
 fn insert_proyecto(state: State<'_, DbState>, proyecto: Proyecto) -> Result<(), String> {
-    let db = state.0.lock().map_err(|_| "Error bloqueando DB".to_string())?;
-    db.insert_proyecto(&proyecto).map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn list_participantes(state: State<'_, DbState>, proyecto_id: i64) -> Result<Vec<ParticipanteProyecto>, String> {
-    let db = state.0.lock().map_err(|_| "Error bloqueando DB".to_string())?;
-    db.list_participantes_proyecto(proyecto_id).map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn insert_participante(state: State<'_, DbState>, part: ParticipanteProyecto) -> Result<(), String> {
-    let db = state.0.lock().map_err(|_| "Error bloqueando DB".to_string())?;
-    db.insert_participante_proyecto(&part).map_err(|e| e.to_string())
+    let db = lock_db(&state)?;
+    db.insert_proyecto(&proyecto)
+        .map_err(|e| format!("Error creando proyecto: {}", e))
 }
 
 #[tauri::command]
 fn list_activos(state: State<'_, DbState>) -> Result<Vec<Activo>, String> {
-    let db = state.0.lock().map_err(|_| "Error bloqueando DB".to_string())?;
-    db.list_activos().map_err(|e| e.to_string())
+    let db = lock_db(&state)?;
+    db.list_activos()
+        .map_err(|e| format!("Error listando activos: {}", e))
 }
 
 #[tauri::command]
 fn insert_activo(state: State<'_, DbState>, activo: Activo) -> Result<(), String> {
-    let db = state.0.lock().map_err(|_| "Error bloqueando DB".to_string())?;
-    db.insert_activo(&activo).map_err(|e| e.to_string())
+    let db = lock_db(&state)?;
+    db.insert_activo(&activo)
+        .map_err(|e| format!("Error insertando activo: {}", e))
 }
 
-#[tauri::command]
-fn list_prestamos(state: State<'_, DbState>) -> Result<Vec<PrestamoActivo>, String> {
-    let db = state.0.lock().map_err(|_| "Error bloqueando DB".to_string())?;
-    db.list_prestamos().map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn insert_prestamo(state: State<'_, DbState>, prestamo: PrestamoActivo) -> Result<(), String> {
-    let db = state.0.lock().map_err(|_| "Error bloqueando DB".to_string())?;
-    db.insert_prestamo(&prestamo).map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn devolver_activo(state: State<'_, DbState>, prestamo_id: i64, fecha_devolucion: Option<String>) -> Result<(), String> {
-    let db = state.0.lock().map_err(|_| "Error bloqueando DB".to_string())?;
-    let fecha = fecha_devolucion.unwrap_or_else(|| "2026-12-18".to_string());
-    db.devolver_activo(prestamo_id, &fecha).map_err(|e| e.to_string())
-}
+// ============================================================================
+// Instancias, Actas y Comunicados
+// ============================================================================
 
 #[tauri::command]
 fn list_instancias(state: State<'_, DbState>) -> Result<Vec<InstanciaOrganismo>, String> {
-    let db = state.0.lock().map_err(|_| "Error bloqueando DB".to_string())?;
-    db.list_instancias().map_err(|e| e.to_string())
+    let db = lock_db(&state)?;
+    db.list_instancias()
+        .map_err(|e| format!("Error listando instancias: {}", e))
 }
 
 #[tauri::command]
-fn insert_instancia(state: State<'_, DbState>, instancia: InstanciaOrganismo, pdf_base64: Option<String>) -> Result<InstanciaOrganismo, String> {
-    let pdf_bytes_opt = decodificar_pdf_base64(pdf_base64)?;
-    let db = state.0.lock().map_err(|_| "Error bloqueando DB".to_string())?;
-    db.insert_instancia(&instancia, pdf_bytes_opt.as_deref())
-}
-
-#[tauri::command]
-fn delete_instancia(state: State<'_, DbState>, instancia_id: i64) -> Result<(), String> {
-    let db = state.0.lock().map_err(|_| "Error bloqueando DB".to_string())?;
-    db.delete_instancia(instancia_id).map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn list_etiquetas_instancia(state: State<'_, DbState>) -> Result<Vec<EtiquetaInstancia>, String> {
-    let db = state.0.lock().map_err(|_| "Error bloqueando DB".to_string())?;
-    db.list_etiquetas_instancia().map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn actualizar_instancia_estado_y_etiquetas(
+fn insert_instancia(
     state: State<'_, DbState>,
-    instancia_id: i64,
-    estado: String,
-    expediente_ref: Option<String>,
-    etiquetas: Vec<String>,
-) -> Result<(), String> {
-    let db = state.0.lock().map_err(|_| "Error bloqueando DB".to_string())?;
-    db.actualizar_instancia_estado_y_etiquetas(instancia_id, &estado, expediente_ref.as_deref(), &etiquetas)
-}
-
-#[tauri::command]
-fn list_instancia_eventos(state: State<'_, DbState>, instancia_id: i64) -> Result<Vec<InstanciaEvento>, String> {
-    let db = state.0.lock().map_err(|_| "Error bloqueando DB".to_string())?;
-    db.list_instancia_eventos(instancia_id).map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn insert_instancia_evento(
-    state: State<'_, DbState>,
-    instancia_id: i64,
-    fecha: String,
-    tipo: String,
-    resumen: String,
+    instancia: InstanciaOrganismo,
     pdf_base64: Option<String>,
-    pdf_nombre: Option<String>,
-) -> Result<InstanciaEvento, String> {
-    let pdf_bytes_opt = decodificar_pdf_base64(pdf_base64)?;
-    let db = state.0.lock().map_err(|_| "Error bloqueando DB".to_string())?;
-    db.insert_instancia_evento(instancia_id, &fecha, &tipo, &resumen, pdf_bytes_opt.as_deref(), pdf_nombre.as_deref())
-}
-
-#[tauri::command]
-fn delete_instancia_evento(state: State<'_, DbState>, evento_id: i64) -> Result<(), String> {
-    let db = state.0.lock().map_err(|_| "Error bloqueando DB".to_string())?;
-    db.delete_instancia_evento(evento_id).map_err(|e| e.to_string())
+) -> Result<InstanciaOrganismo, String> {
+    let pdf_bytes = pdf_base64
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .map(decode_base64_archivo)
+        .transpose()?;
+    let db = lock_db(&state)?;
+    db.insert_instancia(&instancia, pdf_bytes.as_deref())
 }
 
 #[tauri::command]
 fn list_actas(state: State<'_, DbState>) -> Result<Vec<Acta>, String> {
-    let db = state.0.lock().map_err(|_| "Error bloqueando DB".to_string())?;
-    db.list_actas().map_err(|e| e.to_string())
+    let db = lock_db(&state)?;
+    db.list_actas()
+        .map_err(|e| format!("Error listando actas: {}", e))
 }
 
 #[tauri::command]
-fn insert_acta(state: State<'_, DbState>, acta: Acta, pdf_base64: Option<String>) -> Result<Acta, String> {
-    let pdf_bytes_opt = decodificar_pdf_base64(pdf_base64)?;
-    let db = state.0.lock().map_err(|_| "Error bloqueando DB".to_string())?;
-    db.insert_acta(&acta, pdf_bytes_opt.as_deref())
-}
-
-#[tauri::command]
-fn delete_acta(state: State<'_, DbState>, acta_id: i64) -> Result<(), String> {
-    let db = state.0.lock().map_err(|_| "Error bloqueando DB".to_string())?;
-    db.delete_acta(acta_id).map_err(|e| e.to_string())
+fn insert_acta(
+    state: State<'_, DbState>,
+    acta: Acta,
+    pdf_base64: Option<String>,
+) -> Result<Acta, String> {
+    let pdf_bytes = pdf_base64
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .map(decode_base64_archivo)
+        .transpose()?;
+    let db = lock_db(&state)?;
+    db.insert_acta(&acta, pdf_bytes.as_deref())
 }
 
 #[tauri::command]
 fn list_comunicados(state: State<'_, DbState>) -> Result<Vec<Comunicado>, String> {
-    let db = state.0.lock().map_err(|_| "Error bloqueando DB".to_string())?;
-    db.list_comunicados().map_err(|e| e.to_string())
+    let db = lock_db(&state)?;
+    db.list_comunicados()
+        .map_err(|e| format!("Error listando comunicados: {}", e))
 }
 
 #[tauri::command]
 fn insert_comunicado(state: State<'_, DbState>, comunicado: Comunicado) -> Result<Comunicado, String> {
-    let db = state.0.lock().map_err(|_| "Error bloqueando DB".to_string())?;
-    db.insert_comunicado(&comunicado).map_err(|e| e.to_string())
+    let db = lock_db(&state)?;
+    db.insert_comunicado(&comunicado)
+        .map_err(|e| format!("Error insertando comunicado: {}", e))
 }
 
 #[tauri::command]
-fn delete_comunicado(state: State<'_, DbState>, comunicado_id: i64) -> Result<(), String> {
-    let db = state.0.lock().map_err(|_| "Error bloqueando DB".to_string())?;
-    db.delete_comunicado(comunicado_id).map_err(|e| e.to_string())
+fn abrir_archivo_sistema(ruta_archivo: String) -> Result<(), String> {
+    abrir_en_sistema(Path::new(&ruta_archivo))
 }
 
 #[tauri::command]
-fn crear_backup(state: State<'_, DbState>, ruta_destino: String) -> Result<(), String> {
-    let db = state.0.lock().map_err(|_| "Error bloqueando DB".to_string())?;
-    db.crear_backup(&ruta_destino).map_err(|e| e.to_string())
+fn abrir_ruta(ruta: String) -> Result<(), String> {
+    abrir_en_sistema(Path::new(&ruta))
+}
+
+// ============================================================================
+// Informes (generar, listar, leer, eliminar)
+// ============================================================================
+
+#[tauri::command]
+fn generar_informe(
+    state: State<'_, DbState>,
+    tipo: String,
+    formato: String,
+    ruta_salida: Option<String>,
+) -> Result<InformeGenerado, String> {
+    let tipo_limpio = tipo.trim().to_lowercase();
+    let fmt_limpio = formato.trim().to_lowercase();
+    let ext = match fmt_limpio.as_str() {
+        "csv" => "csv",
+        "txt" => "txt",
+        _ => "html",
+    };
+
+    let (cfg, contenido, db_base_dir) = {
+        let db = lock_db(&state)?;
+        let cfg = db
+            .get_configuracion()
+            .map_err(|e| format!("Error leyendo configuración: {}", e))?;
+        let base_dir = db
+            .db_path()
+            .parent()
+            .map(|p| p.to_path_buf())
+            .unwrap_or_else(|| PathBuf::from("."));
+
+        let texto = match tipo_limpio.as_str() {
+            "socios" => {
+                let socios = db
+                    .list_socios()
+                    .map_err(|e| format!("Error leyendo socios: {}", e))?;
+                if ext == "csv" {
+                    let mut out = String::from("id;apellidos;nombre;dni;estado;cuota_mensual;rgpd_fecha;rgpd_version\n");
+                    for s in socios {
+                        out.push_str(&format!(
+                            "{};{};{};{};{};{:.2};{};{}\n",
+                            s.id,
+                            s.apellidos.replace(';', ","),
+                            s.nombre.replace(';', ","),
+                            s.dni,
+                            estado_socio_str(&s.estado),
+                            s.cuota_mensual,
+                            s.rgpd_consentimiento_fecha.unwrap_or_default(),
+                            s.rgpd_version.unwrap_or_default(),
+                        ));
+                    }
+                    out
+                } else if ext == "txt" {
+                    let mut out = format!("INFORME DE SOCIOS — {}\n\n", cfg.nombre_asociacion);
+                    for s in socios {
+                        out.push_str(&format!(
+                            "#{} {}, {} | DNI: {} | {} | {:.2} €\n",
+                            s.id,
+                            s.apellidos,
+                            s.nombre,
+                            s.dni,
+                            estado_socio_str(&s.estado),
+                            s.cuota_mensual
+                        ));
+                    }
+                    out
+                } else {
+                    let mut rows = String::new();
+                    for s in socios {
+                        rows.push_str(&format!(
+                            "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{:.2} €</td></tr>",
+                            s.id,
+                            escape_html(&format!("{}, {}", s.apellidos, s.nombre)),
+                            escape_html(&s.dni),
+                            estado_socio_str(&s.estado),
+                            s.cuota_mensual
+                        ));
+                    }
+                    format!(
+                        "<!doctype html><html lang=\"es\"><meta charset=\"utf-8\"><body><h1>Socios — {}</h1><table border=\"1\" cellpadding=\"6\"><tr><th>ID</th><th>Nombre</th><th>DNI</th><th>Estado</th><th>Cuota</th></tr>{}</table></body></html>",
+                        escape_html(&cfg.nombre_asociacion),
+                        rows
+                    )
+                }
+            }
+            "cuotas" => {
+                let cuotas = db
+                    .list_cuotas_pendientes()
+                    .map_err(|e| format!("Error leyendo cuotas: {}", e))?;
+                if ext == "csv" {
+                    let mut out = String::from("id;socio_id;socio_nombre;mes;ano;importe;estado;numero_recibo\n");
+                    for c in cuotas {
+                        out.push_str(&format!(
+                            "{};{};{};{:02};{};{:.2};{};{}\n",
+                            c.id,
+                            c.socio_id,
+                            c.socio_nombre.replace(';', ","),
+                            c.mes,
+                            c.año,
+                            c.importe,
+                            estado_cuota_str(&c.estado),
+                            c.numero_recibo.unwrap_or_default()
+                        ));
+                    }
+                    out
+                } else {
+                    let mut out = format!("CUOTAS PENDIENTES — {}\n\n", cfg.nombre_asociacion);
+                    for c in cuotas {
+                        out.push_str(&format!(
+                            "#{} {} ({:02}/{}) — {:.2} € [{}]\n",
+                            c.id,
+                            c.socio_nombre,
+                            c.mes,
+                            c.año,
+                            c.importe,
+                            estado_cuota_str(&c.estado)
+                        ));
+                    }
+                    out
+                }
+            }
+            "balance" => {
+                let bal = db
+                    .get_balance()
+                    .map_err(|e| format!("Error leyendo balance: {}", e))?;
+                let partidas = db
+                    .list_partidas()
+                    .map_err(|e| format!("Error leyendo partidas: {}", e))?;
+                if ext == "csv" {
+                    let mut out = String::from("fecha;descripcion;tipo;importe;referencia\n");
+                    for p in partidas {
+                        let t = match p.tipo {
+                            TipoPartida::Ingreso => "Ingreso",
+                            TipoPartida::Gasto => "Gasto",
+                        };
+                        out.push_str(&format!(
+                            "{};{};{};{:.2};{}\n",
+                            p.fecha,
+                            p.descripcion.replace(';', ","),
+                            t,
+                            p.importe,
+                            p.referencia.unwrap_or_default()
+                        ));
+                    }
+                    out
+                } else {
+                    format!(
+                        "BALANCE CONTABLE — {}\nFecha: {}\nActivo total: {:.2} €\nPasivo total: {:.2} €\nPatrimonio neto: {:.2} €\nPartidas registradas: {}\n",
+                        cfg.nombre_asociacion,
+                        bal.fecha,
+                        bal.activo_total,
+                        bal.pasivo_total,
+                        bal.patrimonio_neto,
+                        partidas.len()
+                    )
+                }
+            }
+            "proyectos" => {
+                let proys = db
+                    .get_ejecucion_proyectos()
+                    .map_err(|e| format!("Error leyendo proyectos: {}", e))?;
+                let mut out = format!("EJECUCIÓN DE PROYECTOS — {}\n\n", cfg.nombre_asociacion);
+                for p in proys {
+                    out.push_str(&format!(
+                        "#{} {} | Presupuesto: {:.2} € | Ingresos: {:.2} € | Gastos: {:.2} € | Saldo: {:.2} € ({:.1}%)\n",
+                        p.proyecto_id,
+                        p.proyecto_nombre,
+                        p.presupuesto,
+                        p.ingresos_asociados,
+                        p.gastos_asociados,
+                        p.saldo_proyecto,
+                        p.porcentaje_presupuesto_ejecutado
+                    ));
+                }
+                out
+            }
+            "activos" => {
+                let activos = db
+                    .list_activos()
+                    .map_err(|e| format!("Error leyendo activos: {}", e))?;
+                let mut out = format!("INVENTARIO DE ACTIVOS — {}\n\n", cfg.nombre_asociacion);
+                for a in activos {
+                    out.push_str(&format!(
+                        "#{} {} | {:?} | {:.2} € | {}\n",
+                        a.id, a.nombre, a.tipo, a.valor_compra, a.estado
+                    ));
+                }
+                out
+            }
+            "instancias" => {
+                let insts = db
+                    .list_instancias()
+                    .map_err(|e| format!("Error leyendo instancias: {}", e))?;
+                let mut out = format!("REGISTRO DE INSTANCIAS — {}\n\n", cfg.nombre_asociacion);
+                for i in insts {
+                    out.push_str(&format!(
+                        "#{} {} | {} | {} | {}\n",
+                        i.id, i.fecha_envio, i.organismo, i.asunto, i.estado
+                    ));
+                }
+                out
+            }
+            _ => {
+                let socios = db
+                    .list_socios()
+                    .map_err(|e| format!("Error leyendo socios: {}", e))?;
+                let con_rgpd = socios
+                    .iter()
+                    .filter(|s| s.rgpd_consentimiento_fecha.is_some())
+                    .count();
+                format!(
+                    "INFORME TRANSPARENCIA Y RGPD — {}\nSocios totales: {}\nCon consentimiento RGPD: {}\n",
+                    cfg.nombre_asociacion,
+                    socios.len(),
+                    con_rgpd
+                )
+            }
+        };
+
+        (cfg, texto, base_dir)
+    };
+
+    let _ = cfg;
+    let ruta = match ruta_salida
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+    {
+        Some(r) => PathBuf::from(r),
+        None => {
+            let dir = db_base_dir.join("informes");
+            fs::create_dir_all(&dir)
+                .map_err(|e| format!("Error creando carpeta de informes: {}", e))?;
+            let stamp = Local::now().format("%Y%m%d_%H%M%S");
+            dir.join(format!("informe_{}_{}.{}", tipo_limpio, stamp, ext))
+        }
+    };
+
+    if let Some(parent) = ruta.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("Error creando carpeta destino: {}", e))?;
+        }
+    }
+
+    fs::write(&ruta, contenido.as_bytes())
+        .map_err(|e| format!("Error escribiendo informe: {}", e))?;
+
+    let ruta_str = ruta.to_string_lossy().to_string();
+    let ejercicio = Local::now().format("%Y").to_string().parse::<i32>().ok();
+
+    let id = {
+        let db = lock_db(&state)?;
+        db.registrar_informe_emitido(&tipo_limpio, ejercicio, None, &ext, Some(&ruta_str))
+            .map_err(|e| format!("Error registrando informe emitido: {}", e))?;
+        let lista = db
+            .list_informes_emitidos()
+            .map_err(|e| format!("Error consultando informes emitidos: {}", e))?;
+        lista.first().map(|i| i.id).unwrap_or(0)
+    };
+
+    Ok(InformeGenerado {
+        id,
+        ruta_archivo: ruta_str,
+        tipo: tipo_limpio,
+        formato: ext.to_string(),
+    })
+}
+
+#[tauri::command]
+fn list_informes_emitidos(state: State<'_, DbState>) -> Result<Vec<InformeEmitido>, String> {
+    let db = lock_db(&state)?;
+    db.list_informes_emitidos()
+        .map_err(|e| format!("Error listando informes emitidos: {}", e))
+}
+
+#[tauri::command]
+fn leer_informe(ruta_archivo: String) -> Result<String, String> {
+    let path = PathBuf::from(ruta_archivo.trim());
+    if !path.exists() {
+        return Err(format!("El archivo de informe no existe: {}", path.display()));
+    }
+    fs::read_to_string(&path).map_err(|e| format!("Error leyendo informe: {}", e))
+}
+
+#[tauri::command]
+fn eliminar_informe_emitido(state: State<'_, DbState>, id: i64) -> Result<(), String> {
+    let db = lock_db(&state)?;
+    db.eliminar_informe_emitido(id)
+        .map_err(|e| format!("Error eliminando informe emitido: {}", e))
+}
+
+// ============================================================================
+// Backups y mantenimiento SQLite
+// ============================================================================
+
+#[tauri::command]
+fn listar_backups(
+    state: State<'_, DbState>,
+    carpeta: Option<String>,
+) -> Result<Vec<BackupInfo>, String> {
+    let db = lock_db(&state)?;
+    db.listar_backups(carpeta.as_deref())
+}
+
+#[tauri::command]
+fn crear_backup(state: State<'_, DbState>, ruta_destino: String) -> Result<String, String> {
+    let db = lock_db(&state)?;
+    db.crear_backup(&ruta_destino)?;
+    Ok(ruta_destino)
+}
+
+#[tauri::command]
+fn crear_backup_zip_con_db(
+    state: State<'_, DbState>,
+    ruta_zip: String,
+    directorio_actas_ref: String,
+    actas: Vec<Acta>,
+    comunicados: Vec<Comunicado>,
+) -> Result<BackupZipResultado, String> {
+    let db = lock_db(&state)?;
+    let trimmed = ruta_zip.trim();
+    if trimmed.is_empty() {
+        return Err("Indica una ruta de destino para el ZIP".to_string());
+    }
+    let mut destino = PathBuf::from(trimmed);
+    if destino.is_relative()
+        && destino
+            .parent()
+            .map(|p| p.as_os_str().is_empty())
+            .unwrap_or(true)
+    {
+        destino = db.backups_dir().join(destino);
+    }
+    if let Some(parent) = destino.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("No se pudo crear carpeta de ZIP: {}", e))?;
+        }
+    }
+
+    let _ = db.crear_backup(
+        &std::env::temp_dir()
+            .join(format!("snap_asociacion_{}.db", std::process::id()))
+            .to_string_lossy(),
+    );
+    let snap_db = std::env::temp_dir().join(format!("snap_asociacion_{}.db", std::process::id()));
+    let db_bytes = fs::read(&snap_db)
+        .or_else(|_| fs::read(db.db_path()))
+        .map_err(|e| format!("Error leyendo DB para ZIP: {}", e))?;
+    let _ = fs::remove_file(&snap_db);
+
+    let file = fs::File::create(&destino)
+        .map_err(|e| format!("Error creando ZIP: {}", e))?;
+    let mut zip = ZipWriter::new(file);
+    let opts = SimpleFileOptions::default();
+
+    zip.start_file("asociacion.db", opts)
+        .map_err(|e| format!("Error añadiendo asociacion.db al ZIP: {}", e))?;
+    zip.write_all(&db_bytes)
+        .map_err(|e| format!("Error escribiendo asociacion.db en ZIP: {}", e))?;
+
+    let mut pdfs_incluidos = 0usize;
+    for a in &actas {
+        if let Some(ruta_pdf) = a.pdf_ruta.as_deref().filter(|s| !s.trim().is_empty()) {
+            let p = Path::new(ruta_pdf);
+            if p.exists() && p.is_file() {
+                if let Ok(bytes) = fs::read(p) {
+                    let nombre = p
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or("acta.pdf");
+                    let entry_name = format!("{}/{}", directorio_actas_ref.trim_matches('/'), nombre);
+                    if zip.start_file(entry_name, opts).is_ok() {
+                        let _ = zip.write_all(&bytes);
+                        pdfs_incluidos += 1;
+                    }
+                }
+            }
+        }
+    }
+
+    let resumen_json = serde_json::to_string_pretty(&serde_json::json!({
+        "actas": actas.len(),
+        "comunicados": comunicados.len(),
+        "directorio_actas_ref": directorio_actas_ref,
+    }))
+    .unwrap_or_default();
+    let _ = zip.start_file("resumen.json", opts);
+    let _ = zip.write_all(resumen_json.as_bytes());
+    zip.finish()
+        .map_err(|e| format!("Error cerrando ZIP: {}", e))?;
+
+    Ok(BackupZipResultado {
+        ruta_zip: destino.to_string_lossy().to_string(),
+        pdfs_incluidos,
+        total_actas: actas.len(),
+    })
 }
 
 #[tauri::command]
 fn restaurar_backup(state: State<'_, DbState>, ruta_origen: String) -> Result<(), String> {
-    let mut db = state.0.lock().map_err(|_| "Error bloqueando DB".to_string())?;
+    let mut db = lock_db(&state)?;
     db.restaurar_backup(&ruta_origen)
 }
 
 #[tauri::command]
-fn desfragmentar_db(state: State<'_, DbState>) -> Result<(), String> {
-    let db = state.0.lock().map_err(|_| "Error bloqueando DB".to_string())?;
-    db.desfragmentar_db().map_err(|e| e.to_string())
+fn eliminar_backup(state: State<'_, DbState>, ruta_archivo: String) -> Result<(), String> {
+    let db = lock_db(&state)?;
+    db.eliminar_backup(&ruta_archivo)
 }
+
+#[tauri::command]
+fn desfragmentar_db(state: State<'_, DbState>) -> Result<(), String> {
+    let db = lock_db(&state)?;
+    db.desfragmentar_db()
+        .map_err(|e| format!("Error desfragmentando DB: {}", e))
+}
+
+// ============================================================================
+// Arranque Tauri
+// ============================================================================
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let db = Database::new().expect("No se pudo inicializar la base de datos SQLite");
+
     tauri::Builder::default()
-        .setup(|app| {
-            let base_dir = app
-                .path()
-                .app_data_dir()
-                .unwrap_or_else(|_| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
-            let db = Database::new_in_dir(base_dir).expect("No se pudo inicializar asociacion.db");
-            app.manage(DbState(Mutex::new(db)));
-            Ok(())
-        })
+        .manage(DbState(Mutex::new(db)))
         .invoke_handler(tauri::generate_handler![
             get_configuracion,
             save_configuracion,
             list_socios,
             insert_socio,
-            list_familiares,
-            insert_familiar,
+            update_socio,
             list_cuotas_pendientes,
+            generar_cuotas_mensuales,
             pagar_cuota,
-            emitir_recibo_cuota,
-            exportar_informe_csv,
-            list_informes_emitidos,
             get_balance,
             list_partidas,
             insert_partida,
-            get_ejecucion_proyectos,
-            get_resumen_anual,
             list_movimientos_bancarios,
-            importar_movimientos_bancarios,
             importar_extracto_bancario,
             asignar_socio_movimiento_bancario,
-            list_proyectos,
+            marcar_movimiento_ignorado,
+            sugerir_cuotas_para_movimiento,
+            conciliar_movimiento_con_cuota,
+            get_ejecucion_proyectos,
             insert_proyecto,
-            list_participantes,
-            insert_participante,
             list_activos,
             insert_activo,
-            list_prestamos,
-            insert_prestamo,
-            devolver_activo,
             list_instancias,
             insert_instancia,
-            delete_instancia,
-            list_etiquetas_instancia,
-            actualizar_instancia_estado_y_etiquetas,
-            list_instancia_eventos,
-            insert_instancia_evento,
-            delete_instancia_evento,
             list_actas,
             insert_acta,
-            delete_acta,
             list_comunicados,
             insert_comunicado,
-            delete_comunicado,
+            abrir_archivo_sistema,
+            abrir_ruta,
+            generar_informe,
+            list_informes_emitidos,
+            leer_informe,
+            eliminar_informe_emitido,
+            listar_backups,
             crear_backup,
+            crear_backup_zip_con_db,
             restaurar_backup,
+            eliminar_backup,
             desfragmentar_db,
-            crear_backup_zip_con_db
         ])
         .run(tauri::generate_context!())
         .expect("Error al ejecutar la aplicación Tauri");
