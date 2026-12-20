@@ -356,6 +356,8 @@ pub struct Comunicado {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ConfiguracionAsociacion {
     pub nombre_asociacion: String,
+    #[serde(default)]
+    pub nif_cif: Option<String>,
     pub subtitulo_asociacion: String,
     pub icono_tipo: String,
     pub icono_valor: String,
@@ -428,10 +430,23 @@ pub struct ChecklistNormativa {
     pub plan_autoproteccion: bool,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CierreEjercicio {
+    pub ejercicio: i32,
+    pub fecha_cierre: String,
+    pub total_ingresos: f64,
+    pub total_gastos: f64,
+    pub total_cuotas_cobradas: f64,
+    pub resultado_neto: f64,
+    pub notas: Option<String>,
+}
+
+
 impl Default for ConfiguracionAsociacion {
     fn default() -> Self {
         Self {
             nombre_asociacion: "Gestor Asociación".to_string(),
+            nif_cif: None,
             subtitulo_asociacion: "Socios, Actas e Instancias".to_string(),
             icono_tipo: "texto".to_string(),
             icono_valor: "GA".to_string(),

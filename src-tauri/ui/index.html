@@ -166,6 +166,7 @@
           <form id="formConfig">
             <div class="row">
               <label style="flex:1;min-width:14rem;">Nombre <input id="cfgNombre" required /></label>
+              <label style="min-width:10rem;">NIF / CIF <input id="cfgCif" placeholder="G12345678" /></label>
               <label style="flex:1;min-width:14rem;">Subtítulo <input id="cfgSubtitulo" /></label>
               <label>Siglas/Icono <input id="cfgIcono" maxlength="6" /></label>
               <label>Logo/Icono (opcional) <input id="cfgIconoFile" type="file" accept="image/*" /></label>
@@ -202,7 +203,8 @@
               <label>Periodicidad
                 <select id="socioPeriodicidad">
                   <option value="1">Mensual</option>
-                  <option value="2">Trimestral/Semestral (2)</option>
+                  <option value="2">Semestral</option>
+                  <option value="3">Anual</option>
                 </select>
               </label>
               <label>Estado
@@ -245,17 +247,27 @@
       <!-- CUOTAS -->
       <section id="view-cuotas" class="view">
         <div class="card">
-          <h2>Cuotas pendientes</h2>
+          <h2>Cuotas</h2>
           <div class="row">
             <label>Mes <input id="cuotaMes" type="number" min="1" max="12" /></label>
             <label>Año <input id="cuotaAno" type="number" min="2000" max="2100" /></label>
             <button type="button" class="primary" id="btnGenerarCuotas">Generar cuotas periodo</button>
+            <label>Ver cuotas
+              <select id="filtroEstadoCuotas">
+                <option value="pendientes" selected>Pendientes</option>
+                <option value="pagadas">Pagadas</option>
+                <option value="todas">Todas</option>
+              </select>
+            </label>
             <button type="button" id="btnRefrescarCuotas">Refrescar</button>
           </div>
+          <p id="cuotasSinEmitirMsg" class="muted"></p>
           <div class="table-wrap">
             <table id="tablaCuotas">
               <thead>
-                <tr><th>ID</th><th>Socio</th><th>Periodo</th><th>Importe</th><th>Estado</th><th>Recibo</th><th>Acciones</th></tr>
+                <tr>
+                  <th>ID</th><th>Socio</th><th>Periodo</th><th>Importe</th><th>Estado</th><th>Fecha pago</th><th>Recibo</th><th>Acciones</th>
+                </tr>
               </thead>
               <tbody></tbody>
             </table>
@@ -290,6 +302,26 @@
           <div class="table-wrap">
             <table id="tablaPartidas">
               <thead><tr><th>Fecha</th><th>Descripción</th><th>Tipo</th><th>Importe</th><th>Proyecto</th><th>Ref</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Cierres de ejercicio</h2>
+          <div class="row">
+            <label>Ejercicio <input id="cierreEjercicioAno" type="number" min="2000" max="2100" value="2026" style="width:7rem;" /></label>
+            <label style="flex:1;min-width:14rem;">Notas <input id="cierreNotas" placeholder="Aprobado en asamblea..." /></label>
+            <button type="button" class="primary" id="btnCerrarEjercicio">Cerrar ejercicio</button>
+          </div>
+          <p id="cierreEstado" class="muted"></p>
+          <div class="table-wrap">
+            <table id="tablaCierres">
+              <thead>
+                <tr>
+                  <th>Año</th><th>Fecha cierre</th><th>Ingresos</th><th>Gastos</th><th>Cuotas cobradas</th><th>Resultado</th><th>Notas</th><th>Acciones</th>
+                </tr>
+              </thead>
               <tbody></tbody>
             </table>
           </div>
@@ -799,6 +831,7 @@
       document.getElementById("brandTitle").textContent = nombre;
       document.getElementById("brandSubtitle").textContent = subtitulo;
       document.getElementById("cfgNombre").value = nombre;
+      document.getElementById("cfgCif").value = configActual?.nif_cif || "";
       document.getElementById("cfgSubtitulo").value = subtitulo;
       document.getElementById("cfgIcono").value = rawIcono;
       document.getElementById("cfgDirActas").value = configActual?.directorio_actas_pdf || "actas_asamblea";
@@ -830,6 +863,7 @@
       const esImgActual = configActual?.icono_tipo === "imagen" || esRutaLocalImagen(rawIcono);
       const configuracion = {
         nombre_asociacion: document.getElementById("cfgNombre").value.trim(),
+        nif_cif: document.getElementById("cfgCif").value.trim() || null,
         subtitulo_asociacion: document.getElementById("cfgSubtitulo").value.trim(),
         icono_tipo: logoFile || esImgActual ? "imagen" : "texto",
         icono_valor: rawIcono,
@@ -866,18 +900,26 @@
       const tbody = document.querySelector("#tablaSocios tbody");
       if (!tbody) return;
       tbody.innerHTML = sociosCache.length
-        ? sociosCache.map((s) => `
-            <tr>
-              <td>${s.id}</td>
-              <td><strong>${escapeHtml(s.apellidos)}, ${escapeHtml(s.nombre)}</strong><br><span class="muted">${escapeHtml(s.direccion || "")}</span></td>
-              <td>${escapeHtml(s.dni || "")}</td>
-              <td>${escapeHtml(s.email || "")}<br><span class="muted">${escapeHtml(s.telefono || "")}</span></td>
-              <td>${Number(s.cuota_mensual || 0).toFixed(2)} €</td>
-              <td><span class="badge ${s.estado === "Activo" ? "ok" : ""}">${escapeHtml(s.estado)}</span></td>
-              <td>${escapeHtml(s.rgpd_consentimiento_fecha || "-")} ${escapeHtml(s.rgpd_version || "")}</td>
-              <td><button type="button" data-edit-socio="${s.id}">Editar</button></td>
-            </tr>
-          `).join("")
+        ? sociosCache.map((s) => {
+            const perLabel =
+              s.periodicidad_cuota === 3
+                ? "Anual"
+                : s.periodicidad_cuota === 2
+                  ? "Semestral"
+                  : "Mensual";
+            return `
+              <tr>
+                <td>${s.id}</td>
+                <td><strong>${escapeHtml(s.apellidos)}, ${escapeHtml(s.nombre)}</strong><br><span class="muted">${escapeHtml(s.direccion || "")}</span></td>
+                <td>${escapeHtml(s.dni || "")}</td>
+                <td>${escapeHtml(s.email || "")}<br><span class="muted">${escapeHtml(s.telefono || "")}</span></td>
+                <td>${Number(s.cuota_mensual || 0).toFixed(2)} €<br><span class="muted">${perLabel}</span></td>
+                <td><span class="badge ${s.estado === "Activo" ? "ok" : ""}">${escapeHtml(s.estado)}</span></td>
+                <td>${escapeHtml(s.rgpd_consentimiento_fecha || "-")} ${escapeHtml(s.rgpd_version || "")}</td>
+                <td><button type="button" data-edit-socio="${s.id}">Editar</button></td>
+              </tr>
+            `;
+          }).join("")
         : `<tr><td colspan="8">Sin socios registrados.</td></tr>`;
 
       const opts = sociosCache.map((s) => `<option value="${s.id}">${escapeHtml(s.apellidos)}, ${escapeHtml(s.nombre)}</option>`).join("");
@@ -945,39 +987,102 @@
         if (editId > 0) await tauriInvoke("update_socio", { socio });
         else await tauriInvoke("insert_socio", { socio });
         resetFormSocio();
-        await cargarSocios();
+        await Promise.all([cargarSocios(), cargarCuotasPendientes()]);
       }, { okMsg: editId > 0 ? "Socio actualizado." : "Socio creado.", errMsg: "Error guardando socio", targetId: "socioEstadoMsg" });
     });
 
     // Cuotas
     async function cargarCuotasPendientes() {
-      const cuotas = await tauriInvoke("list_cuotas_pendientes");
+      const filtro = document.getElementById("filtroEstadoCuotas")?.value || "pendientes";
       const tbody = document.querySelector("#tablaCuotas tbody");
-      if (!tbody) return;
-      tbody.innerHTML = cuotas.length
-        ? cuotas.map((c) => `
-            <tr>
-              <td>${c.id}</td>
-              <td>${escapeHtml(c.socio_nombre)}</td>
-              <td>${String(c.mes).padStart(2, "0")}/${c.año}</td>
-              <td>${Number(c.importe || 0).toFixed(2)} €</td>
-              <td>${escapeHtml(c.estado)}</td>
-              <td>${escapeHtml(c.numero_recibo || "-")}</td>
-              <td><button type="button" class="primary" data-pagar-cuota="${c.id}">Marcar pagada</button></td>
-            </tr>
-          `).join("")
-        : `<tr><td colspan="7">Sin cuotas pendientes.</td></tr>`;
+      try {
+        const [cuotas, socios] = await Promise.all([
+          tauriInvoke("list_cuotas", { estado: filtro }),
+          sociosCache.length ? Promise.resolve(sociosCache) : tauriInvoke("list_socios"),
+        ]);
+
+        if (tbody) {
+          tbody.innerHTML = cuotas.length
+            ? cuotas.map((c) => {
+                const esPagada = c.estado === "Pagada";
+                const accionPago = esPagada
+                  ? `<span class="badge ok">Pagada</span>`
+                  : `<button type="button" class="primary" data-pagar-cuota="${c.id}">Marcar pagada</button>`;
+                return `
+                  <tr>
+                    <td>${c.id}</td>
+                    <td>${escapeHtml(c.socio_nombre)}</td>
+                    <td>${String(c.mes).padStart(2, "0")}/${c.año}</td>
+                    <td>${Number(c.importe || 0).toFixed(2)} €</td>
+                    <td><span class="badge ${esPagada ? "ok" : ""}">${escapeHtml(c.estado)}</span></td>
+                    <td>${escapeHtml(c.fecha_pago || "-")}</td>
+                    <td>${escapeHtml(c.numero_recibo || "-")}</td>
+                    <td>
+                      ${accionPago}
+                      <button type="button" data-recibo-cuota="${c.id}" data-recibo-ruta="${escapeHtml(c.ruta_recibo_pdf || "")}" data-recibo-estado="${escapeHtml(c.estado || "")}">Recibo</button>
+                    </td>
+                  </tr>
+                `;
+              }).join("")
+            : `<tr><td colspan="8">Sin cuotas para el filtro seleccionado.</td></tr>`;
+        }
+
+        const now = new Date();
+        const mesSel = Number(document.getElementById("cuotaMes")?.value || (now.getMonth() + 1));
+        const anioSel = Number(document.getElementById("cuotaAno")?.value || now.getFullYear());
+        const avisoEl = document.getElementById("cuotasSinEmitirMsg");
+        if (avisoEl) {
+          const todasCuotas = filtro === "todas" ? cuotas : await tauriInvoke("list_cuotas", { estado: "todas" });
+          const emitidasIds = new Set(
+            todasCuotas
+              .filter((c) => Number(c.mes) === mesSel && Number(c.año) === anioSel)
+              .map((c) => Number(c.socio_id))
+          );
+          const sinEmitir = (socios || []).filter((s) => s.estado === "Activo" && !emitidasIds.has(Number(s.id)));
+          avisoEl.textContent = sinEmitir.length
+            ? `Sin cuota emitida en ${String(mesSel).padStart(2, "0")}/${anioSel}: ${sinEmitir.map((s) => `${s.apellidos}, ${s.nombre}`).join(" · ")}`
+            : `Todos los socios activos tienen cuota emitida en ${String(mesSel).padStart(2, "0")}/${anioSel}.`;
+        }
+      } catch (e) {
+        if (tbody) {
+          tbody.innerHTML = `<tr><td colspan="8" class="err">Error cargando cuotas: ${escapeHtml(e?.message || e)}</td></tr>`;
+        }
+        throw e;
+      }
     }
 
     document.querySelector("#tablaCuotas tbody")?.addEventListener("click", async (ev) => {
+      const recBtn = ev.target.closest("button[data-recibo-cuota]");
+      if (recBtn) {
+        const cuotaId = Number(recBtn.dataset.reciboCuota);
+        await runAction(async () => {
+          const ruta = await tauriInvoke("generar_recibo_cuota", { cuotaId });
+          await tauriInvoke("abrir_archivo_sistema", { rutaArchivo: ruta });
+          await cargarCuotasPendientes();
+        }, { okMsg: "Recibo actualizado y abierto.", errMsg: "Error generando/abriendo recibo", targetId: "cuotasEstado" });
+        return;
+      }
+
       const btn = ev.target.closest("button[data-pagar-cuota]");
       if (!btn) return;
       const cuotaId = Number(btn.dataset.pagarCuota);
       await runAction(async () => {
         await tauriInvoke("pagar_cuota", { cuotaId, fechaPago: hoyIso() });
-        await cargarCuotasPendientes();
+        await Promise.all([cargarCuotasPendientes(), cargarContabilidad()]);
       }, { okMsg: "Cuota pagada.", errMsg: "Error pagando cuota", targetId: "cuotasEstado" });
     });
+
+    document.getElementById("filtroEstadoCuotas")?.addEventListener("change", () =>
+      runAction(cargarCuotasPendientes, { errMsg: "Error cargando cuotas", targetId: "cuotasEstado" })
+    );
+
+    document.getElementById("cuotaMes")?.addEventListener("change", () =>
+      runAction(cargarCuotasPendientes, { errMsg: "Error cargando cuotas", targetId: "cuotasEstado" })
+    );
+
+    document.getElementById("cuotaAno")?.addEventListener("change", () =>
+      runAction(cargarCuotasPendientes, { errMsg: "Error cargando cuotas", targetId: "cuotasEstado" })
+    );
 
     document.getElementById("btnRefrescarCuotas")?.addEventListener("click", () =>
       runAction(cargarCuotasPendientes, { errMsg: "Error cargando cuotas", targetId: "cuotasEstado" })
@@ -988,12 +1093,13 @@
       const mes = Number(document.getElementById("cuotaMes").value || (now.getMonth() + 1));
       const ano = Number(document.getElementById("cuotaAno").value || now.getFullYear());
       await runAction(async () => {
-        await tauriInvoke("generar_cuotas_mensuales", { mes, ano });
+        const creadas = await tauriInvoke("generar_cuotas_mensuales", { mes, ano });
         await cargarCuotasPendientes();
+        setFieldMsg("cuotasEstado", `Cuotas generadas para ${String(mes).padStart(2, "0")}/${ano}: ${creadas} nuevas.`);
       }, { okMsg: `Cuotas generadas para ${String(mes).padStart(2, "0")}/${ano}.`, errMsg: "Error generando cuotas", targetId: "cuotasEstado" });
     });
 
-    // Contabilidad
+    // Contabilidad y Cierres de ejercicio
     async function cargarContabilidad() {
       const [bal, partidas] = await Promise.all([
         tauriInvoke("get_balance"),
@@ -1016,6 +1122,47 @@
           `).join("")
         : `<tr><td colspan="6">Sin partidas.</td></tr>`;
     }
+
+    async function cargarCierresEjercicio() {
+      const cierres = await tauriInvoke("list_cierres_ejercicio").catch(() => []);
+      const tbody = document.querySelector("#tablaCierres tbody");
+      if (!tbody) return;
+      tbody.innerHTML = cierres.length
+        ? cierres.map((c) => `
+            <tr>
+              <td><strong>${c.ejercicio}</strong></td>
+              <td>${escapeHtml(c.fecha_cierre)}</td>
+              <td>${Number(c.total_ingresos || 0).toFixed(2)} €</td>
+              <td>${Number(c.total_gastos || 0).toFixed(2)} €</td>
+              <td>${Number(c.total_cuotas_cobradas || 0).toFixed(2)} €</td>
+              <td>${Number(c.resultado_neto || 0).toFixed(2)} €</td>
+              <td>${escapeHtml(c.notas || "-")}</td>
+              <td><button type="button" data-reabrir-ejercicio="${c.ejercicio}">Reabrir</button></td>
+            </tr>
+          `).join("")
+        : `<tr><td colspan="8">Sin ejercicios cerrados.</td></tr>`;
+    }
+
+    document.getElementById("btnCerrarEjercicio")?.addEventListener("click", async () => {
+      const ejercicio = Number(document.getElementById("cierreEjercicioAno").value || 0);
+      const notas = document.getElementById("cierreNotas").value.trim() || null;
+      if (!ejercicio) return;
+      await runAction(async () => {
+        await tauriInvoke("cerrar_ejercicio", { ejercicio, notas });
+        document.getElementById("cierreNotas").value = "";
+        await cargarCierresEjercicio();
+      }, { okMsg: `Ejercicio ${ejercicio} cerrado.`, errMsg: "Error cerrando ejercicio", targetId: "cierreEstado" });
+    });
+
+    document.querySelector("#tablaCierres tbody")?.addEventListener("click", async (ev) => {
+      const btn = ev.target.closest("button[data-reabrir-ejercicio]");
+      if (!btn) return;
+      const ejercicio = Number(btn.dataset.reabrirEjercicio);
+      await runAction(async () => {
+        await tauriInvoke("reabrir_ejercicio", { ejercicio });
+        await cargarCierresEjercicio();
+      }, { okMsg: `Ejercicio ${ejercicio} reabierto.`, errMsg: "Error reabriendo ejercicio", targetId: "cierreEstado" });
+    });
 
     document.getElementById("formPartida")?.addEventListener("submit", async (ev) => {
       ev.preventDefault();
@@ -1110,7 +1257,7 @@
       const guardarAlias = Boolean(document.getElementById("concilGuardarAlias").checked);
       await runAction(async () => {
         await tauriInvoke("conciliar_movimiento_con_cuota", { movimientoId: movId, socioId, cuotaId: cuotaVal > 0 ? cuotaVal : null, guardarAlias });
-        await Promise.all([cargarBancos(), cargarCuotasPendientes()]);
+        await Promise.all([cargarBancos(), cargarCuotasPendientes(), cargarContabilidad()]);
       }, { okMsg: "Movimiento conciliado con cuota.", errMsg: "Error conciliando cuota", targetId: "bancoEstado" });
     });
 
@@ -1875,9 +2022,10 @@
         await tauriInvoke("restaurar_backup", { rutaOrigen });
         await Promise.all([
           cargarConfiguracion(), cargarSocios(), cargarCuotasPendientes(), cargarContabilidad(),
-          cargarBancos(), cargarProyectos(), cargarActivos(), cargarPrestamos(), cargarActividades(),
-          cargarMonitores(), cargarTramites(), cargarInstancias(), cargarActas(), cargarComunicados(),
-          cargarInformesEmitidos(), cargarBackups(),
+          cargarCierresEjercicio(), cargarBancos(), cargarProyectos(), cargarActivos(),
+          cargarPrestamos(), cargarActividades(), cargarMonitores(), cargarTramites(),
+          cargarInstancias(), cargarActas(), cargarComunicados(), cargarInformesEmitidos(),
+          cargarBackups(),
         ]);
       }, { okMsg: "Base de datos restaurada.", errMsg: "Error restaurando backup", targetId: "backupEstado" });
     }
@@ -1934,9 +2082,10 @@
       actualizarLimiteInstancia();
       Promise.allSettled([
         cargarConfiguracion(), cargarSocios(), cargarCuotasPendientes(), cargarContabilidad(),
-        cargarBancos(), cargarProyectos(), cargarActivos(), cargarPrestamos(), cargarActividades(),
-        cargarMonitores(), cargarTramites(), cargarInstancias(), cargarActas(), cargarComunicados(),
-        cargarInformesEmitidos(), cargarBackups(),
+        cargarCierresEjercicio(), cargarBancos(), cargarProyectos(), cargarActivos(),
+        cargarPrestamos(), cargarActividades(), cargarMonitores(), cargarTramites(),
+        cargarInstancias(), cargarActas(), cargarComunicados(), cargarInformesEmitidos(),
+        cargarBackups(),
       ]);
     });
   </script>

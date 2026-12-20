@@ -2,7 +2,7 @@ use crate::*;
 use chrono::{DateTime, Local, Utc};
 use rusqlite::{params, Connection};
 use serde::Serialize;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::PathBuf;
@@ -49,13 +49,6 @@ fn clean_opt_string(s: &str) -> Option<String> {
 
 fn clean_opt_option_string(opt: &Option<String>) -> Option<String> {
     opt.as_ref().and_then(|s| clean_opt_string(s))
-}
-
-fn escape_html(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
 }
 
 fn fnv1a_64_update(mut hash: u64, bytes: &[u8]) -> u64 {
@@ -237,6 +230,140 @@ impl Database {
         self.base_dir.join("backups")
     }
 
+    fn extraer_ejercicio_iso(fecha: &str) -> Option<i32> {
+        fecha
+            .split('-')
+            .next()
+            .and_then(|y| y.trim().parse::<i32>().ok())
+    }
+
+    pub fn is_ejercicio_cerrado(&self, ejercicio: i32) -> Result<bool, String> {
+        let count: i64 = self
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM cierres_ejercicio WHERE ejercicio = ?1",
+                params![ejercicio],
+                |row| row.get(0),
+            )
+            .map_err(|e| format!("Error comprobando cierre de ejercicio {}: {}", ejercicio, e))?;
+        Ok(count > 0)
+    }
+
+    pub fn list_cierres_ejercicio(&self) -> Result<Vec<CierreEjercicio>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT ejercicio, fecha_cierre, total_ingresos, total_gastos,
+                    total_cuotas_cobradas, resultado_neto, notas
+             FROM cierres_ejercicio
+             ORDER BY ejercicio DESC",
+        )?;
+        let rows = stmt.query_map(params![], |row| {
+            Ok(CierreEjercicio {
+                ejercicio: row.get(0)?,
+                fecha_cierre: row.get(1)?,
+                total_ingresos: row.get(2)?,
+                total_gastos: row.get(3)?,
+                total_cuotas_cobradas: row.get(4)?,
+                resultado_neto: row.get(5)?,
+                notas: row.get(6)?,
+            })
+        })?;
+        rows.collect()
+    }
+
+    pub fn cerrar_ejercicio(
+        &self,
+        ejercicio: i32,
+        notas: Option<String>,
+    ) -> Result<CierreEjercicio, String> {
+        if !(1900..=2999).contains(&ejercicio) {
+            return Err("Ejercicio contable no válido".to_string());
+        }
+        if self.is_ejercicio_cerrado(ejercicio)? {
+            return Err(format!("El ejercicio {} ya está cerrado.", ejercicio));
+        }
+
+        let patron_anio = format!("{:04}-%", ejercicio);
+        let total_ingresos: f64 = self
+            .conn
+            .query_row(
+                "SELECT COALESCE(SUM(importe), 0)
+                 FROM partidas
+                 WHERE tipo = 'Ingreso' AND fecha LIKE ?1",
+                params![patron_anio],
+                |row| row.get(0),
+            )
+            .map_err(|e| format!("Error calculando ingresos del ejercicio: {}", e))?;
+
+        let total_gastos: f64 = self
+            .conn
+            .query_row(
+                "SELECT COALESCE(SUM(importe), 0)
+                 FROM partidas
+                 WHERE tipo = 'Gasto' AND fecha LIKE ?1",
+                params![patron_anio],
+                |row| row.get(0),
+            )
+            .map_err(|e| format!("Error calculando gastos del ejercicio: {}", e))?;
+
+        let total_cuotas_cobradas: f64 = self
+            .conn
+            .query_row(
+                "SELECT COALESCE(SUM(importe), 0)
+                 FROM cuotas
+                 WHERE estado = 'Pagada'
+                   AND COALESCE(substr(fecha_pago, 1, 4), CAST(año AS TEXT)) = ?1",
+                params![ejercicio.to_string()],
+                |row| row.get(0),
+            )
+            .map_err(|e| format!("Error calculando cuotas cobradas del ejercicio: {}", e))?;
+
+        let resultado_neto = total_ingresos - total_gastos;
+        let fecha_cierre = hoy_iso();
+        let notas_limpias = clean_opt_option_string(&notas);
+
+        self.conn
+            .execute(
+                "INSERT INTO cierres_ejercicio (
+                    ejercicio, fecha_cierre, total_ingresos, total_gastos,
+                    total_cuotas_cobradas, resultado_neto, notas
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    ejercicio,
+                    fecha_cierre,
+                    total_ingresos,
+                    total_gastos,
+                    total_cuotas_cobradas,
+                    resultado_neto,
+                    notas_limpias,
+                ],
+            )
+            .map_err(|e| format!("Error guardando cierre del ejercicio {}: {}", ejercicio, e))?;
+
+        Ok(CierreEjercicio {
+            ejercicio,
+            fecha_cierre,
+            total_ingresos,
+            total_gastos,
+            total_cuotas_cobradas,
+            resultado_neto,
+            notas: notas_limpias,
+        })
+    }
+
+    pub fn reabrir_ejercicio(&self, ejercicio: i32) -> Result<(), String> {
+        let afectadas = self
+            .conn
+            .execute(
+                "DELETE FROM cierres_ejercicio WHERE ejercicio = ?1",
+                params![ejercicio],
+            )
+            .map_err(|e| format!("Error reabriendo ejercicio {}: {}", ejercicio, e))?;
+        if afectadas == 0 {
+            return Err(format!("No existe un cierre registrado para {}.", ejercicio));
+        }
+        Ok(())
+    }
+
     fn init_schema(&mut self) -> Result<(), rusqlite::Error> {
         self.conn.execute_batch("PRAGMA foreign_keys = ON;")?;
         self.conn.execute_batch(SCHEMA)?;
@@ -264,6 +391,7 @@ impl Database {
         )?;
         self.run_migrations_v020()?;
         self.run_migrations_v030()?;
+        self.run_migrations_v050()?;
         Ok(())
     }
 
@@ -436,6 +564,108 @@ impl Database {
         )?;
 
         Ok(())
+    }
+
+    fn run_migrations_v050(&self) -> Result<(), rusqlite::Error> {
+        if table_exists(&self.conn, "configuracion_asociacion")? {
+            ensure_column(&self.conn, "configuracion_asociacion", "nif_cif", "TEXT")?;
+            ensure_column(&self.conn, "configuracion_asociacion", "direccion", "TEXT")?;
+            ensure_column(
+                &self.conn,
+                "configuracion_asociacion",
+                "asiento_automatico_cuotas",
+                "INTEGER NOT NULL DEFAULT 1",
+            )?;
+        }
+
+        self.conn.execute_batch(
+            "
+            CREATE TABLE IF NOT EXISTS reglas_conciliacion (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                nombre TEXT NOT NULL,
+                prioridad INTEGER NOT NULL DEFAULT 100,
+                activa INTEGER NOT NULL DEFAULT 1,
+                tipo_movimiento TEXT,
+                patron_texto TEXT,
+                importe_min REAL,
+                importe_max REAL,
+                accion TEXT NOT NULL,
+                socio_id INTEGER REFERENCES socios(id),
+                guardar_como_alias INTEGER NOT NULL DEFAULT 0
+            );
+
+            CREATE TABLE IF NOT EXISTS cierres_ejercicio (
+                ejercicio INTEGER PRIMARY KEY,
+                fecha_cierre TEXT NOT NULL,
+                total_ingresos REAL NOT NULL,
+                total_gastos REAL NOT NULL,
+                total_cuotas_cobradas REAL NOT NULL,
+                resultado_neto REAL NOT NULL,
+                notas TEXT
+            );
+            ",
+        )?;
+
+        Ok(())
+    }
+
+    pub fn asiento_automatico_cuota_activo(&self) -> bool {
+        self.conn
+            .query_row(
+                "SELECT COALESCE(asiento_automatico_cuotas, 1) FROM configuracion_asociacion WHERE id = 1",
+                params![],
+                |row| row.get::<_, i64>(0),
+            )
+            .map(|v| v != 0)
+            .unwrap_or(true)
+    }
+
+    pub fn registrar_partida_cuota_si_activa(
+        &self,
+        cuota_id: i64,
+        fecha_pago: &str,
+        referencia_recibo: &str,
+    ) -> Result<bool, String> {
+        if !self.asiento_automatico_cuota_activo() {
+            return Ok(false);
+        }
+
+        let ref_cuota = format!("CUOTA-{}", cuota_id);
+        let ya_existe: i64 = self
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM partidas WHERE referencia IN (?1, ?2)",
+                params![ref_cuota, referencia_recibo],
+                |row| row.get(0),
+            )
+            .map_err(|e| format!("Error comprobando asiento previo: {}", e))?;
+
+        if ya_existe > 0 {
+            return Ok(false);
+        }
+
+        let (socio_nombre, importe, mes, ano): (String, f64, i32, i32) = self
+            .conn
+            .query_row(
+                "SELECT socio_nombre, importe, mes, año FROM cuotas WHERE id = ?1",
+                params![cuota_id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .map_err(|e| format!("Cuota no encontrada para asiento: {}", e))?;
+
+        let partida = Partida {
+            id: 0,
+            fecha: fecha_pago.to_string(),
+            descripcion: format!("Cobro cuota {:02}/{} — {}", mes, ano, socio_nombre),
+            importe,
+            tipo: TipoPartida::Ingreso,
+            referencia: Some(ref_cuota),
+            proyecto_id: None,
+            proyecto_nombre: None,
+        };
+
+        self.insert_partida(&partida)?;
+        Ok(true)
     }
 
     pub fn asignar_numero_recibo(&self, ejercicio: i32) -> Result<String, rusqlite::Error> {
@@ -681,7 +911,7 @@ impl Database {
 
     pub fn get_configuracion(&self) -> Result<ConfiguracionAsociacion, rusqlite::Error> {
         let mut stmt = self.conn.prepare(
-            "SELECT nombre_asociacion, subtitulo_asociacion, icono_tipo,
+            "SELECT nombre_asociacion, nif_cif, subtitulo_asociacion, icono_tipo,
                     icono_valor, icono_data_url, directorio_actas_pdf, directorio_instancias_pdf
              FROM configuracion_asociacion
              WHERE id = 1",
@@ -693,22 +923,23 @@ impl Database {
                     .get::<_, Option<String>>(0)?
                     .filter(|s| !s.trim().is_empty())
                     .unwrap_or_else(|| "Gestor Asociación".to_string()),
-                subtitulo_asociacion: row.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                nif_cif: row.get(1)?,
+                subtitulo_asociacion: row.get::<_, Option<String>>(2)?.unwrap_or_default(),
                 icono_tipo: row
-                    .get::<_, Option<String>>(2)?
+                    .get::<_, Option<String>>(3)?
                     .filter(|s| !s.trim().is_empty())
                     .unwrap_or_else(|| "texto".to_string()),
                 icono_valor: row
-                    .get::<_, Option<String>>(3)?
+                    .get::<_, Option<String>>(4)?
                     .filter(|s| !s.trim().is_empty())
                     .unwrap_or_else(|| "GA".to_string()),
-                icono_data_url: row.get(4)?,
+                icono_data_url: row.get(5)?,
                 directorio_actas_pdf: row
-                    .get::<_, Option<String>>(5)?
+                    .get::<_, Option<String>>(6)?
                     .filter(|s| !s.trim().is_empty())
                     .unwrap_or_else(|| "actas_asamblea".to_string()),
                 directorio_instancias_pdf: row
-                    .get::<_, Option<String>>(6)?
+                    .get::<_, Option<String>>(7)?
                     .filter(|s| !s.trim().is_empty())
                     .unwrap_or_else(|| "instancias_organismos".to_string()),
             })
@@ -730,6 +961,7 @@ impl Database {
             .unwrap_or_else(|| "actas_asamblea".to_string());
         let dir_instancias = clean_opt_string(&cfg.directorio_instancias_pdf)
             .unwrap_or_else(|| "instancias_organismos".to_string());
+        let nif_cif = clean_opt_option_string(&cfg.nif_cif);
 
         let mut icono_tipo = if cfg.icono_tipo.trim() == "imagen" {
             "imagen".to_string()
@@ -766,11 +998,12 @@ impl Database {
         self.conn
             .execute(
                 "INSERT INTO configuracion_asociacion (
-                    id, nombre_asociacion, subtitulo_asociacion, icono_tipo,
+                    id, nombre_asociacion, nif_cif, subtitulo_asociacion, icono_tipo,
                     icono_valor, icono_data_url, directorio_actas_pdf, directorio_instancias_pdf
-                ) VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                ) VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
                 ON CONFLICT(id) DO UPDATE SET
                     nombre_asociacion = excluded.nombre_asociacion,
+                    nif_cif = excluded.nif_cif,
                     subtitulo_asociacion = excluded.subtitulo_asociacion,
                     icono_tipo = excluded.icono_tipo,
                     icono_valor = excluded.icono_valor,
@@ -779,6 +1012,7 @@ impl Database {
                     directorio_instancias_pdf = excluded.directorio_instancias_pdf",
                 params![
                     nombre,
+                    nif_cif,
                     subtitulo,
                     icono_tipo,
                     icono_valor,
@@ -791,6 +1025,7 @@ impl Database {
 
         Ok(ConfiguracionAsociacion {
             nombre_asociacion: nombre,
+            nif_cif,
             subtitulo_asociacion: subtitulo,
             icono_tipo,
             icono_valor,
@@ -801,7 +1036,11 @@ impl Database {
     }
 
     pub fn insert_socio(&self, socio: &Socio) -> Result<(), rusqlite::Error> {
-        let periodicidad = if socio.periodicidad_cuota == 2 { 2 } else { 1 };
+        let periodicidad = match socio.periodicidad_cuota {
+            2 => 2,
+            3 => 3,
+            _ => 1,
+        };
         let estado_str = match socio.estado {
             SocioEstado::Activo => "Activo",
             SocioEstado::Inactivo => "Inactivo",
@@ -884,7 +1123,11 @@ impl Database {
             return Err("ID de socio no válido para editar".to_string());
         }
 
-        let periodicidad = if socio.periodicidad_cuota == 2 { 2 } else { 1 };
+        let periodicidad = match socio.periodicidad_cuota {
+            2 => 2,
+            3 => 3,
+            _ => 1,
+        };
         let estado_str = match socio.estado {
             SocioEstado::Activo => "Activo",
             SocioEstado::Inactivo => "Inactivo",
@@ -994,6 +1237,229 @@ impl Database {
         Ok(())
     }
 
+    pub fn registrar_informe_emitido(
+        &self,
+        tipo: &str,
+        ejercicio: Option<i32>,
+        proyecto_id: Option<i64>,
+        formato: &str,
+        ruta_archivo: Option<&str>,
+    ) -> Result<(), rusqlite::Error> {
+        self.conn.execute(
+            "INSERT INTO informes_emitidos (tipo, ejercicio, proyecto_id, formato, ruta_archivo)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![tipo, ejercicio, proyecto_id, formato, ruta_archivo],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_cuotas(&self, estado_filtro: Option<&str>) -> Result<Vec<Cuota>, rusqlite::Error> {
+        let normalizado = estado_filtro.map(|s| s.trim().to_lowercase());
+        let sql = match normalizado.as_deref() {
+            Some("pendiente") | Some("pendientes") => {
+                "SELECT id, socio_id, socio_nombre, importe, mes, año, fecha_pago, estado,
+                        referencia_bancaria, forma_pago, numero_recibo, fecha_emision_recibo, ruta_recibo_pdf
+                 FROM cuotas
+                 WHERE estado IN ('Pendiente', 'Atrasada')
+                 ORDER BY año DESC, mes DESC, id DESC"
+            }
+            Some("pagada") | Some("pagadas") => {
+                "SELECT id, socio_id, socio_nombre, importe, mes, año, fecha_pago, estado,
+                        referencia_bancaria, forma_pago, numero_recibo, fecha_emision_recibo, ruta_recibo_pdf
+                 FROM cuotas
+                 WHERE estado = 'Pagada'
+                 ORDER BY fecha_pago DESC, año DESC, mes DESC, id DESC"
+            }
+            _ => {
+                "SELECT id, socio_id, socio_nombre, importe, mes, año, fecha_pago, estado,
+                        referencia_bancaria, forma_pago, numero_recibo, fecha_emision_recibo, ruta_recibo_pdf
+                 FROM cuotas
+                 ORDER BY año DESC, mes DESC, id DESC"
+            }
+        };
+
+        let mut stmt = self.conn.prepare(sql)?;
+        let rows = stmt.query_map(params![], |row| {
+            Ok(Cuota {
+                id: row.get(0)?,
+                socio_id: row.get(1)?,
+                socio_nombre: row.get(2)?,
+                importe: row.get(3)?,
+                mes: row.get(4)?,
+                año: row.get(5)?,
+                fecha_pago: row.get(6)?,
+                estado: match row.get::<_, String>(7)?.as_str() {
+                    "Pagada" => EstadoCuota::Pagada,
+                    "Atrasada" => EstadoCuota::Atrasada,
+                    _ => EstadoCuota::Pendiente,
+                },
+                referencia_bancaria: row.get(8)?,
+                forma_pago: match row.get::<_, String>(9)?.as_str() {
+                    "Efectivo" => FormaPago::Efectivo,
+                    "Bizum" => FormaPago::Bizum,
+                    "Tarjeta" => FormaPago::Tarjeta,
+                    _ => FormaPago::Transferencia,
+                },
+                numero_recibo: row.get(10)?,
+                fecha_emision_recibo: row.get(11)?,
+                ruta_recibo_pdf: row.get(12)?,
+            })
+        })?;
+        rows.collect()
+    }
+
+    pub fn generar_recibo_cuota(&self, cuota_id: i64) -> Result<String, String> {
+        let (
+            socio_nombre,
+            importe,
+            mes,
+            ano,
+            fecha_pago,
+            estado,
+            referencia_bancaria,
+            forma_pago,
+            numero_recibo_opt,
+            fecha_emision_opt,
+        ): (
+            String,
+            f64,
+            i32,
+            i32,
+            Option<String>,
+            String,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+        ) = self
+            .conn
+            .query_row(
+                "SELECT socio_nombre, importe, mes, año, fecha_pago, estado,
+                        referencia_bancaria, forma_pago, numero_recibo, fecha_emision_recibo
+                 FROM cuotas WHERE id = ?1",
+                params![cuota_id],
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                        row.get(5)?,
+                        row.get(6)?,
+                        row.get(7)?,
+                        row.get(8)?,
+                        row.get(9)?,
+                    ))
+                },
+            )
+            .map_err(|e| format!("Cuota #{} no encontrada: {}", cuota_id, e))?;
+
+        let cfg = self.get_configuracion().unwrap_or_default();
+        let direccion_cfg: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT direccion FROM configuracion_asociacion WHERE id = 1",
+                params![],
+                |row| row.get(0),
+            )
+            .unwrap_or(None);
+
+        let ejercicio = fecha_pago
+            .as_deref()
+            .and_then(|f| f.split('-').next())
+            .and_then(|y| y.trim().parse::<i32>().ok())
+            .unwrap_or(ano);
+
+        let numero_recibo = match clean_opt_option_string(&numero_recibo_opt) {
+            Some(num) => num,
+            None => self
+                .asignar_numero_recibo(ejercicio)
+                .map_err(|e| format!("Error asignando número de recibo: {}", e))?,
+        };
+
+        let fecha_emision = clean_opt_option_string(&fecha_emision_opt).unwrap_or_else(hoy_iso);
+
+        let dir_recibos = self.base_dir.join("recibos");
+        fs::create_dir_all(&dir_recibos)
+            .map_err(|e| format!("No se pudo crear carpeta de recibos: {}", e))?;
+
+        let nombre_seguro: String = numero_recibo
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' })
+            .collect();
+        let ruta_archivo = dir_recibos.join(format!("{}.html", nombre_seguro));
+        let ruta_str = ruta_archivo.to_string_lossy().to_string();
+
+        let esc = |s: &str| {
+            s.replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;")
+                .replace('"', "&quot;")
+        };
+
+        let nif_cif_texto = cfg
+            .nif_cif
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("Pendiente");
+
+        let separador_dir = match direccion_cfg.as_deref().map(str::trim) {
+            Some(d) if !d.is_empty() => format!(" · {}", esc(d)),
+            _ => String::new(),
+        };
+
+        let html = format!(
+            "<!doctype html><html lang=\"es\"><head><meta charset=\"utf-8\"><title>Recibo {}</title>\
+             <style>body{{font-family:system-ui,sans-serif;max-width:720px;margin:2rem auto;color:#18222f;}}\
+             .recibo{{border:1px solid #d9e1e8;border-radius:10px;padding:1.5rem;}}\
+             .top{{display:flex;justify-content:space-between;border-bottom:2px solid #1f5fa5;padding-bottom:.8rem;margin-bottom:1rem;}}\
+             table{{width:100%;border-collapse:collapse;margin:1rem 0;}}th,td{{border-bottom:1px solid #e5ecf2;padding:.55rem;text-align:left;}}\
+             .total{{font-size:1.15rem;font-weight:700;text-align:right;margin-top:.8rem;}}\
+             @media print{{.no-print{{display:none;}}body{{margin:0;}}}}</style></head><body>\
+             <div class=\"no-print\" style=\"margin-bottom:1rem;\"><button onclick=\"window.print()\">Imprimir / Guardar PDF</button></div>\
+             <div class=\"recibo\"><div class=\"top\"><div><h2 style=\"margin:0;\">{}</h2>\
+             <div>NIF/CIF: {}{}</div></div>\
+             <div style=\"text-align:right;\"><strong>Recibo:</strong> {}<br><strong>Emisión:</strong> {}<br><strong>Estado:</strong> {}</div></div>\
+             <p><strong>Socio/a:</strong> {}</p>\
+             <table><thead><tr><th>Concepto</th><th>Forma de pago</th><th>Referencia</th><th>Fecha pago</th><th>Importe</th></tr></thead>\
+             <tbody><tr><td>Cuota {:02}/{}</td><td>{}</td><td>{}</td><td>{}</td><td>{:.2} €</td></tr></tbody></table>\
+             <div class=\"total\">Total: {:.2} €</div></div></body></html>",
+            esc(&numero_recibo),
+            esc(&cfg.nombre_asociacion),
+            esc(nif_cif_texto),
+            separador_dir,
+            esc(&numero_recibo),
+            esc(&fecha_emision),
+            esc(&estado),
+            esc(&socio_nombre),
+            mes,
+            ano,
+            esc(forma_pago.as_deref().unwrap_or("Transferencia")),
+            esc(referencia_bancaria.as_deref().unwrap_or("-")),
+            esc(fecha_pago.as_deref().unwrap_or("-")),
+            importe,
+            importe,
+        );
+
+        fs::write(&ruta_archivo, html.as_bytes())
+            .map_err(|e| format!("Error escribiendo recibo: {}", e))?;
+
+        self.conn
+            .execute(
+                "UPDATE cuotas
+                 SET numero_recibo = ?2,
+                     fecha_emision_recibo = COALESCE(fecha_emision_recibo, ?3),
+                     ruta_recibo_pdf = ?4
+                 WHERE id = ?1",
+                params![cuota_id, numero_recibo, fecha_emision, ruta_str],
+            )
+            .map_err(|e| format!("Error guardando ruta del recibo: {}", e))?;
+
+        Ok(ruta_str)
+    }
+
     pub fn list_cuotas_pendientes(&self) -> Result<Vec<Cuota>, rusqlite::Error> {
         let mut stmt = self.conn.prepare(
             "SELECT id, socio_id, socio_nombre, importe, mes, año, fecha_pago, estado,
@@ -1030,38 +1496,120 @@ impl Database {
         rows.collect()
     }
 
-    pub fn pagar_cuota(&self, cuota_id: i64, fecha_pago: &str) -> Result<(), rusqlite::Error> {
+    pub fn pagar_cuota(&self, cuota_id: i64, fecha_pago: &str) -> Result<(), String> {
         let anio_pago: i32 = fecha_pago
             .split('-')
             .next()
             .and_then(|s| s.trim().parse::<i32>().ok())
             .unwrap_or_else(|| Local::now().format("%Y").to_string().parse().unwrap_or(2026));
-        let numero_recibo = self.asignar_numero_recibo(anio_pago)?;
-        self.conn.execute(
-            "UPDATE cuotas
-             SET estado = 'Pagada',
-                 fecha_pago = ?2,
-                 numero_recibo = COALESCE(numero_recibo, ?3),
-                 fecha_emision_recibo = COALESCE(fecha_emision_recibo, ?2)
-             WHERE id = ?1",
-            params![cuota_id, fecha_pago, numero_recibo],
-        )?;
-        Ok(())
-    }
 
-    pub fn registrar_informe_emitido(
-        &self,
-        tipo: &str,
-        ejercicio: Option<i32>,
-        proyecto_id: Option<i64>,
-        formato: &str,
-        ruta_archivo: Option<&str>,
-    ) -> Result<(), rusqlite::Error> {
-        self.conn.execute(
-            "INSERT INTO informes_emitidos (tipo, ejercicio, proyecto_id, formato, ruta_archivo)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![tipo, ejercicio, proyecto_id, formato, ruta_archivo],
-        )?;
+        if self.is_ejercicio_cerrado(anio_pago)? {
+            return Err(format!(
+                "El ejercicio {} está cerrado; no se pueden cobrar cuotas en esa fecha.",
+                anio_pago
+            ));
+        }
+
+        let tx = self
+            .conn
+            .unchecked_transaction()
+            .map_err(|e| format!("Error iniciando transacción de pago: {}", e))?;
+
+        tx.execute(
+            "INSERT INTO contadores_recibos (ejercicio, ultimo_numero)
+             VALUES (?1, 0)
+             ON CONFLICT(ejercicio) DO NOTHING",
+            params![anio_pago],
+        )
+        .map_err(|e| format!("Error inicializando contador de recibos: {}", e))?;
+
+        tx.execute(
+            "UPDATE contadores_recibos
+             SET ultimo_numero = ultimo_numero + 1
+             WHERE ejercicio = ?1",
+            params![anio_pago],
+        )
+        .map_err(|e| format!("Error incrementando contador de recibos: {}", e))?;
+
+        let numero: i64 = tx
+            .query_row(
+                "SELECT ultimo_numero FROM contadores_recibos WHERE ejercicio = ?1",
+                params![anio_pago],
+                |row| row.get(0),
+            )
+            .map_err(|e| format!("Error leyendo número de recibo: {}", e))?;
+
+        let numero_recibo = format!("REC-{}-{:04}", anio_pago, numero);
+
+        let afectadas = tx
+            .execute(
+                "UPDATE cuotas
+                 SET estado = 'Pagada',
+                     fecha_pago = ?2,
+                     numero_recibo = COALESCE(numero_recibo, ?3),
+                     fecha_emision_recibo = COALESCE(fecha_emision_recibo, ?2)
+                 WHERE id = ?1",
+                params![cuota_id, fecha_pago, numero_recibo],
+            )
+            .map_err(|e| format!("Error marcando cuota pagada: {}", e))?;
+
+        if afectadas == 0 {
+            return Err(format!("No se encontró la cuota #{}", cuota_id));
+        }
+
+        let (socio_nombre, importe, mes, ano, ref_efectiva): (String, f64, i32, i32, String) = tx
+            .query_row(
+                "SELECT socio_nombre, importe, mes, año, COALESCE(numero_recibo, ?2)
+                 FROM cuotas WHERE id = ?1",
+                params![cuota_id, numero_recibo],
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                    ))
+                },
+            )
+            .map_err(|e| format!("Error leyendo cuota tras actualizar: {}", e))?;
+
+        let asiento_activo: bool = tx
+            .query_row(
+                "SELECT COALESCE(asiento_automatico_cuotas, 1) FROM configuracion_asociacion WHERE id = 1",
+                params![],
+                |row| row.get::<_, i64>(0),
+            )
+            .map(|v| v != 0)
+            .unwrap_or(true);
+
+        if asiento_activo {
+            let ref_cuota = format!("CUOTA-{}", cuota_id);
+            let ya_existe: i64 = tx
+                .query_row(
+                    "SELECT COUNT(*) FROM partidas WHERE referencia IN (?1, ?2)",
+                    params![ref_cuota, ref_efectiva],
+                    |row| row.get(0),
+                )
+                .map_err(|e| format!("Error comprobando asiento previo: {}", e))?;
+
+            if ya_existe == 0 {
+                tx.execute(
+                    "INSERT INTO partidas (fecha, descripcion, importe, tipo, referencia, proyecto_id)
+                     VALUES (?1, ?2, ?3, 'Ingreso', ?4, NULL)",
+                    params![
+                        fecha_pago,
+                        format!("Cobro cuota {:02}/{} — {}", mes, ano, socio_nombre),
+                        importe,
+                        ref_cuota,
+                    ],
+                )
+                .map_err(|e| format!("Error insertando asiento automático: {}", e))?;
+            }
+        }
+
+        tx.commit()
+            .map_err(|e| format!("Error confirmando transacción de pago: {}", e))?;
         Ok(())
     }
 
@@ -1092,22 +1640,32 @@ impl Database {
         Ok(())
     }
 
-    pub fn insert_partida(&self, partida: &Partida) -> Result<(), rusqlite::Error> {
+    pub fn insert_partida(&self, partida: &Partida) -> Result<(), String> {
+        if let Some(ej) = Self::extraer_ejercicio_iso(&partida.fecha) {
+            if self.is_ejercicio_cerrado(ej)? {
+                return Err(format!(
+                    "El ejercicio {} está cerrado; no se pueden añadir partidas.",
+                    ej
+                ));
+            }
+        }
         let proyecto_id_limpio = partida.proyecto_id.filter(|&id| id > 0);
-        self.conn.execute(
-            "INSERT INTO partidas (fecha, descripcion, importe, tipo, referencia, proyecto_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![
-                partida.fecha,
-                partida.descripcion,
-                partida.importe,
-                match partida.tipo {
-                    TipoPartida::Ingreso => "Ingreso",
-                    TipoPartida::Gasto => "Gasto",
-                },
-                partida.referencia,
-                proyecto_id_limpio
-            ],
-        )?;
+        self.conn
+            .execute(
+                "INSERT INTO partidas (fecha, descripcion, importe, tipo, referencia, proyecto_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    partida.fecha,
+                    partida.descripcion,
+                    partida.importe,
+                    match partida.tipo {
+                        TipoPartida::Ingreso => "Ingreso",
+                        TipoPartida::Gasto => "Gasto",
+                    },
+                    partida.referencia,
+                    proyecto_id_limpio
+                ],
+            )
+            .map_err(|e| format!("Error insertando partida: {}", e))?;
         Ok(())
     }
 
@@ -1518,6 +2076,19 @@ impl Database {
             )
             .map_err(|e| format!("Movimiento no encontrado: {}", e))?;
 
+        let anio_pago: i32 = fecha_mov
+            .split('-')
+            .next()
+            .and_then(|s| s.trim().parse::<i32>().ok())
+            .unwrap_or_else(|| Local::now().format("%Y").to_string().parse().unwrap_or(2026));
+
+        if self.is_ejercicio_cerrado(anio_pago)? {
+            return Err(format!(
+                "El ejercicio {} está cerrado; no se pueden conciliar cuotas en esa fecha.",
+                anio_pago
+            ));
+        }
+
         let cuota_id = match cuota_id_opt {
             Some(cid) => cid,
             None => {
@@ -1535,11 +2106,6 @@ impl Database {
             }
         };
 
-        let anio_pago: i32 = fecha_mov
-            .split('-')
-            .next()
-            .and_then(|s| s.trim().parse::<i32>().ok())
-            .unwrap_or_else(|| Local::now().format("%Y").to_string().parse().unwrap_or(2026));
         let numero_recibo = self
             .asignar_numero_recibo(anio_pago)
             .map_err(|e| format!("Error asignando recibo: {}", e))?;
@@ -1558,6 +2124,17 @@ impl Database {
                 params![fecha_mov, ref_final, numero_recibo, cuota_id],
             )
             .map_err(|e| format!("Error marcando cuota pagada: {}", e))?;
+
+        let ref_efectiva: String = self
+            .conn
+            .query_row(
+                "SELECT COALESCE(numero_recibo, ?2) FROM cuotas WHERE id = ?1",
+                params![cuota_id, numero_recibo],
+                |row| row.get(0),
+            )
+            .unwrap_or(numero_recibo);
+
+        self.registrar_partida_cuota_si_activa(cuota_id, &fecha_mov, &ref_efectiva)?;
 
         self.conn
             .execute(
@@ -2396,8 +2973,14 @@ impl Database {
                 .map(|m| {
                     format!(
                         "<li>{} — {} ({:.1} h)</li>",
-                        escape_html(&m.monitor_nombre),
-                        escape_html(&m.rol),
+                        m.monitor_nombre
+                            .replace('&', "&amp;")
+                            .replace('<', "&lt;")
+                            .replace('>', "&gt;"),
+                        m.rol
+                            .replace('&', "&amp;")
+                            .replace('<', "&lt;")
+                            .replace('>', "&gt;"),
                         m.horas
                     )
                 })
@@ -2424,17 +3007,17 @@ impl Database {
              <div class=\"box\"><h3>Checklist normativo</h3>\
              <ul><li>Seguro RC: {}</li><li>Primeros auxilios: {}</li><li>RGPD inscripciones: {}</li><li>Plan autoprotección: {}</li></ul>\
              <p class=\"{}\">{}</p></div></body></html>",
-            escape_html(&tipo_limpio),
-            escape_html(&tipo_limpio),
-            escape_html(&cfg.nombre_asociacion),
-            escape_html(&fecha_borrador),
-            escape_html(&nombre),
-            escape_html(&tipo_act),
-            escape_html(exp_ayto.as_deref().unwrap_or("Pendiente")),
-            escape_html(&f_ini),
-            escape_html(&f_fin),
-            escape_html(&horario),
-            escape_html(&ubicacion),
+            tipo_limpio,
+            tipo_limpio,
+            cfg.nombre_asociacion,
+            fecha_borrador,
+            nombre,
+            tipo_act,
+            exp_ayto.as_deref().unwrap_or("Pendiente"),
+            f_ini,
+            f_fin,
+            horario,
+            ubicacion,
             aforo,
             inscritos,
             if via_pub != 0 { "Sí" } else { "No" },
@@ -2445,7 +3028,7 @@ impl Database {
             if checklist.rgpd_inscripciones { "OK" } else { "Pendiente" },
             if checklist.plan_autoproteccion { "OK" } else { "Pendiente" },
             if cumplimiento_ok { "ok" } else { "warn" },
-            escape_html(&obs),
+            obs,
         );
 
         fs::write(&ruta_doc, html.as_bytes())

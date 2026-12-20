@@ -184,8 +184,8 @@ fn generar_cuotas_mensuales(
     let socios = db
         .list_socios()
         .map_err(|e| format!("Error leyendo socios: {}", e))?;
-    let pendientes = db
-        .list_cuotas_pendientes()
+    let cuotas_existentes = db
+        .list_cuotas(None)
         .map_err(|e| format!("Error leyendo cuotas: {}", e))?;
 
     let mut creadas = 0usize;
@@ -193,20 +193,36 @@ fn generar_cuotas_mensuales(
         if s.estado != SocioEstado::Activo || s.cuota_mensual <= 0.0 {
             continue;
         }
-        if s.periodicidad_cuota == 2 && mes % 6 != 1 {
-            continue;
-        }
-        let existe = pendientes
+        let multiplicador = match s.periodicidad_cuota {
+            2 => {
+                // Semestral: enero (1) y julio (7)
+                if mes != 1 && mes != 7 {
+                    continue;
+                }
+                1.0
+            }
+            3 => {
+                // Anual: solo enero (1)
+                if mes != 1 {
+                    continue;
+                }
+                1.0
+            }
+            _ => 1.0, // Mensual
+        };
+
+        let existe = cuotas_existentes
             .iter()
             .any(|c| c.socio_id == s.id && c.mes == mes && c.año == ano);
         if existe {
             continue;
         }
+
         let cuota = Cuota {
             id: 0,
             socio_id: s.id,
             socio_nombre: format!("{}, {}", s.apellidos, s.nombre),
-            importe: s.cuota_mensual,
+            importe: s.cuota_mensual * multiplicador,
             mes,
             año: ano,
             fecha_pago: None,
@@ -223,12 +239,50 @@ fn generar_cuotas_mensuales(
     }
     Ok(creadas)
 }
+#[tauri::command]
+fn list_cierres_ejercicio(state: State<'_, DbState>) -> Result<Vec<CierreEjercicio>, String> {
+    let db = lock_db(&state)?;
+    db.list_cierres_ejercicio()
+        .map_err(|e| format!("Error listando cierres de ejercicio: {}", e))
+}
+
+#[tauri::command]
+fn cerrar_ejercicio(
+    state: State<'_, DbState>,
+    ejercicio: i32,
+    notas: Option<String>,
+) -> Result<CierreEjercicio, String> {
+    let db = lock_db(&state)?;
+    db.cerrar_ejercicio(ejercicio, notas)
+}
+
+#[tauri::command]
+fn reabrir_ejercicio(state: State<'_, DbState>, ejercicio: i32) -> Result<(), String> {
+    let db = lock_db(&state)?;
+    db.reabrir_ejercicio(ejercicio)
+}
 
 #[tauri::command]
 fn pagar_cuota(state: State<'_, DbState>, cuota_id: i64, fecha_pago: String) -> Result<(), String> {
     let db = lock_db(&state)?;
     db.pagar_cuota(cuota_id, &fecha_pago)
-        .map_err(|e| format!("Error pagando cuota: {}", e))
+        .map_err(|e| format!("Error pagando cuota #{}: {}", cuota_id, e))
+}
+
+#[tauri::command]
+fn generar_recibo_cuota(state: State<'_, DbState>, cuota_id: i64) -> Result<String, String> {
+    let db = lock_db(&state)?;
+    db.generar_recibo_cuota(cuota_id)
+}
+
+#[tauri::command]
+fn list_cuotas(
+    state: State<'_, DbState>,
+    estado: Option<String>,
+) -> Result<Vec<Cuota>, String> {
+    let db = lock_db(&state)?;
+    db.list_cuotas(estado.as_deref())
+        .map_err(|e| format!("Error listando cuotas: {}", e))
 }
 
 #[tauri::command]
@@ -959,8 +1013,10 @@ pub fn run() {
             insert_socio,
             update_socio,
             list_cuotas_pendientes,
+            list_cuotas,
             generar_cuotas_mensuales,
             pagar_cuota,
+            generar_recibo_cuota,
             get_balance,
             list_partidas,
             insert_partida,
