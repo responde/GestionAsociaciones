@@ -16,6 +16,155 @@ fn default_estado_conciliacion() -> String {
     "sin_asignar".to_string()
 }
 
+fn default_dias_aviso_subvencion() -> i32 {
+    15
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub enum EstadoSubvencion {
+    Borrador,
+    Presentada,
+    Subsanacion,
+    Concedida,
+    Denegada,
+    EnEjecucion,
+    Justificada,
+    Cobrada,
+    Reintegrada,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Subvencion {
+    pub id: i64,
+    pub titulo: String,
+    #[serde(default)]
+    pub convocatoria: String,
+    #[serde(default)]
+    pub organo_concedente: String,
+    #[serde(default)]
+    pub expediente_ref: Option<String>,
+    #[serde(default)]
+    pub tipo_convocatoria: String,
+    #[serde(default)]
+    pub estado: String,
+    pub ejercicio: i32,
+    #[serde(default)]
+    pub proyecto_id: Option<i64>,
+    #[serde(default)]
+    pub proyecto_nombre: Option<String>,
+    #[serde(default)]
+    pub importe_solicitado: f64,
+    #[serde(default)]
+    pub importe_concedido: f64,
+    #[serde(default)]
+    pub aportacion_propia: f64,
+    #[serde(default)]
+    pub limite_gastos_indirectos_pct: Option<f64>,
+    #[serde(default)]
+    pub fecha_solicitud: Option<String>,
+    #[serde(default)]
+    pub fecha_resolucion: Option<String>,
+    #[serde(default)]
+    pub fecha_fin_ejecucion: Option<String>,
+    #[serde(default)]
+    pub fecha_limite_justificacion: Option<String>,
+    #[serde(default = "default_dias_aviso_subvencion")]
+    pub dias_aviso: i32,
+    #[serde(default)]
+    pub cuenta_bancaria_ref: Option<String>,
+    #[serde(default)]
+    pub notas: Option<String>,
+    #[serde(default)]
+    pub creado_en: String,
+    #[serde(default)]
+    pub actualizado_en: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SubvencionSeccion {
+    pub id: i64,
+    pub subvencion_id: i64,
+    pub clave_seccion: String,
+    pub titulo: String,
+    #[serde(default)]
+    pub orden: i32,
+    #[serde(default)]
+    pub contenido: String,
+    #[serde(default)]
+    pub max_caracteres: Option<i32>,
+    #[serde(default)]
+    pub actualizado_en: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SubvencionDocumento {
+    pub id: i64,
+    pub subvencion_id: i64,
+    pub tipo_documento: String,
+    pub nombre: String,
+    #[serde(default)]
+    pub obligatorio: bool,
+    #[serde(default)]
+    pub estado: String,
+    #[serde(default)]
+    pub fecha_caducidad: Option<String>,
+    #[serde(default)]
+    pub ruta_archivo: Option<String>,
+    #[serde(default)]
+    pub notas: Option<String>,
+    #[serde(default)]
+    pub creado_en: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SubvencionImputacion {
+    pub id: i64,
+    pub subvencion_id: i64,
+    #[serde(default)]
+    pub partida_id: Option<i64>,
+    pub concepto: String,
+    #[serde(default)]
+    pub categoria_gasto: String,
+    pub fecha: String,
+    #[serde(default)]
+    pub importe_total: f64,
+    #[serde(default)]
+    pub importe_imputado: f64,
+    #[serde(default)]
+    pub justificado: bool,
+    #[serde(default)]
+    pub notas: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ResumenSubvencion {
+    pub subvencion_id: i64,
+    #[serde(default)]
+    pub importe_solicitado: f64,
+    #[serde(default)]
+    pub importe_concedido: f64,
+    #[serde(default)]
+    pub aportacion_propia: f64,
+    #[serde(default)]
+    pub total_imputado: f64,
+    #[serde(default)]
+    pub total_justificado: f64,
+    #[serde(default)]
+    pub pendiente_justificar: f64,
+    #[serde(default)]
+    pub gastos_indirectos_imputados: f64,
+    #[serde(default)]
+    pub exceso_indirectos: f64,
+    #[serde(default)]
+    pub docs_obligatorios_ok: i64,
+    #[serde(default)]
+    pub docs_obligatorios_total: i64,
+    #[serde(default)]
+    pub dias_hasta_justificacion: Option<i64>,
+    #[serde(default)]
+    pub alerta_plazo: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Socio {
     pub id: i64,
@@ -440,7 +589,6 @@ pub struct CierreEjercicio {
     pub resultado_neto: f64,
     pub notas: Option<String>,
 }
-
 
 impl Default for ConfiguracionAsociacion {
     fn default() -> Self {

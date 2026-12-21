@@ -1,5 +1,5 @@
 use crate::*;
-use chrono::{DateTime, Local, Utc};
+use chrono::{DateTime, Local, NaiveDate, Utc};
 use rusqlite::{params, Connection};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
@@ -144,6 +144,13 @@ fn ensure_column(
         conn.execute(&sql, params![])?;
     }
     Ok(())
+}
+
+fn escape_html(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
 }
 
 pub fn parsear_norma43(contenido: &str) -> Vec<MovimientoNorma43Draft> {
@@ -392,6 +399,7 @@ impl Database {
         self.run_migrations_v020()?;
         self.run_migrations_v030()?;
         self.run_migrations_v050()?;
+        self.run_migrations_v060()?;
         Ok(())
     }
 
@@ -607,6 +615,757 @@ impl Database {
         )?;
 
         Ok(())
+    }
+	
+	pub fn update_subvencion(&self, sub: &Subvencion) -> Result<(), String> {
+        if sub.id <= 0 {
+            return Err("ID de subvención no válido para editar.".to_string());
+        }
+        let titulo = clean_opt_string(&sub.titulo)
+            .ok_or_else(|| "El título de la subvención es obligatorio.".to_string())?;
+        let proyecto_id = sub.proyecto_id.filter(|&id| id > 0);
+        let estado = clean_opt_string(&sub.estado).unwrap_or_else(|| "Borrador".to_string());
+        let tipo_conv = clean_opt_string(&sub.tipo_convocatoria)
+            .unwrap_or_else(|| "Municipal".to_string());
+        let dias_aviso = if sub.dias_aviso >= 0 { sub.dias_aviso } else { 15 };
+
+        let afectadas = self
+            .conn
+            .execute(
+                "UPDATE subvenciones SET
+                    titulo = ?1,
+                    convocatoria = ?2,
+                    organo_concedente = ?3,
+                    expediente_ref = ?4,
+                    tipo_convocatoria = ?5,
+                    estado = ?6,
+                    ejercicio = ?7,
+                    proyecto_id = ?8,
+                    importe_solicitado = ?9,
+                    importe_concedido = ?10,
+                    aportacion_propia = ?11,
+                    limite_gastos_indirectos_pct = ?12,
+                    fecha_solicitud = ?13,
+                    fecha_resolucion = ?14,
+                    fecha_fin_ejecucion = ?15,
+                    fecha_limite_justificacion = ?16,
+                    dias_aviso = ?17,
+                    cuenta_bancaria_ref = ?18,
+                    notas = ?19,
+                    actualizado_en = datetime('now')
+                 WHERE id = ?20",
+                params![
+                    titulo,
+                    sub.convocatoria.trim(),
+                    sub.organo_concedente.trim(),
+                    clean_opt_option_string(&sub.expediente_ref),
+                    tipo_conv,
+                    estado,
+                    sub.ejercicio,
+                    proyecto_id,
+                    sub.importe_solicitado.max(0.0),
+                    sub.importe_concedido.max(0.0),
+                    sub.aportacion_propia.max(0.0),
+                    sub.limite_gastos_indirectos_pct,
+                    clean_opt_option_string(&sub.fecha_solicitud),
+                    clean_opt_option_string(&sub.fecha_resolucion),
+                    clean_opt_option_string(&sub.fecha_fin_ejecucion),
+                    clean_opt_option_string(&sub.fecha_limite_justificacion),
+                    dias_aviso,
+                    clean_opt_option_string(&sub.cuenta_bancaria_ref),
+                    clean_opt_option_string(&sub.notas),
+                    sub.id,
+                ],
+            )
+            .map_err(|e| format!("Error actualizando subvención #{}: {}", sub.id, e))?;
+
+        if afectadas == 0 {
+            return Err(format!("No se encontró la subvención #{}", sub.id));
+        }
+        Ok(())
+    }
+
+    pub fn delete_subvencion(&self, subvencion_id: i64) -> Result<(), String> {
+        let tx = self
+            .conn
+            .unchecked_transaction()
+            .map_err(|e| format!("Error iniciando transacción de borrado: {}", e))?;
+
+        tx.execute(
+            "DELETE FROM subvencion_secciones WHERE subvencion_id = ?1",
+            params![subvencion_id],
+        )
+        .map_err(|e| format!("Error borrando secciones de subvención: {}", e))?;
+
+        tx.execute(
+            "DELETE FROM subvencion_documentos WHERE subvencion_id = ?1",
+            params![subvencion_id],
+        )
+        .map_err(|e| format!("Error borrando documentos de subvención: {}", e))?;
+
+        tx.execute(
+            "DELETE FROM subvencion_imputaciones WHERE subvencion_id = ?1",
+            params![subvencion_id],
+        )
+        .map_err(|e| format!("Error borrando imputaciones de subvención: {}", e))?;
+
+        let afectadas = tx
+            .execute(
+                "DELETE FROM subvenciones WHERE id = ?1",
+                params![subvencion_id],
+            )
+            .map_err(|e| format!("Error eliminando subvención #{}: {}", subvencion_id, e))?;
+
+        if afectadas == 0 {
+            return Err(format!("No se encontró la subvención #{}", subvencion_id));
+        }
+
+        tx.commit()
+            .map_err(|e| format!("Error confirmando borrado de subvención: {}", e))?;
+        Ok(())
+    }
+
+    pub fn delete_subvencion_documento(&self, documento_id: i64) -> Result<(), String> {
+        let afectadas = self
+            .conn
+            .execute(
+                "DELETE FROM subvencion_documentos WHERE id = ?1",
+                params![documento_id],
+            )
+            .map_err(|e| format!("Error eliminando documento #{}: {}", documento_id, e))?;
+        if afectadas == 0 {
+            return Err(format!("No se encontró el documento #{}", documento_id));
+        }
+        Ok(())
+    }
+
+    pub fn delete_subvencion_imputacion(&self, imputacion_id: i64) -> Result<(), String> {
+        let afectadas = self
+            .conn
+            .execute(
+                "DELETE FROM subvencion_imputaciones WHERE id = ?1",
+                params![imputacion_id],
+            )
+            .map_err(|e| format!("Error eliminando imputación #{}: {}", imputacion_id, e))?;
+        if afectadas == 0 {
+            return Err(format!("No se encontró la imputación #{}", imputacion_id));
+        }
+        Ok(())
+    }
+
+    fn run_migrations_v060(&self) -> Result<(), rusqlite::Error> {
+        self.conn.execute_batch(
+            "
+            CREATE TABLE IF NOT EXISTS subvenciones (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                titulo TEXT NOT NULL,
+                convocatoria TEXT NOT NULL DEFAULT '',
+                organo_concedente TEXT NOT NULL DEFAULT '',
+                expediente_ref TEXT,
+                tipo_convocatoria TEXT NOT NULL DEFAULT 'Municipal',
+                estado TEXT NOT NULL DEFAULT 'Borrador',
+                ejercicio INTEGER NOT NULL,
+                proyecto_id INTEGER REFERENCES proyectos(id) ON DELETE SET NULL,
+                importe_solicitado REAL NOT NULL DEFAULT 0.0,
+                importe_concedido REAL NOT NULL DEFAULT 0.0,
+                aportacion_propia REAL NOT NULL DEFAULT 0.0,
+                limite_gastos_indirectos_pct REAL,
+                fecha_solicitud TEXT,
+                fecha_resolucion TEXT,
+                fecha_fin_ejecucion TEXT,
+                fecha_limite_justificacion TEXT,
+                dias_aviso INTEGER NOT NULL DEFAULT 15,
+                cuenta_bancaria_ref TEXT,
+                notas TEXT,
+                creado_en TEXT NOT NULL DEFAULT (datetime('now')),
+                actualizado_en TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_subvenciones_estado_ejercicio
+                ON subvenciones(estado, ejercicio);
+
+            CREATE TABLE IF NOT EXISTS subvencion_secciones (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                subvencion_id INTEGER NOT NULL REFERENCES subvenciones(id) ON DELETE CASCADE,
+                clave_seccion TEXT NOT NULL,
+                titulo TEXT NOT NULL,
+                orden INTEGER NOT NULL DEFAULT 0,
+                contenido TEXT NOT NULL DEFAULT '',
+                max_caracteres INTEGER,
+                actualizado_en TEXT NOT NULL DEFAULT (datetime('now')),
+                UNIQUE(subvencion_id, clave_seccion)
+            );
+
+            CREATE TABLE IF NOT EXISTS subvencion_documentos (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                subvencion_id INTEGER NOT NULL REFERENCES subvenciones(id) ON DELETE CASCADE,
+                tipo_documento TEXT NOT NULL,
+                nombre TEXT NOT NULL,
+                obligatorio INTEGER NOT NULL DEFAULT 1,
+                estado TEXT NOT NULL DEFAULT 'Pendiente',
+                fecha_caducidad TEXT,
+                ruta_archivo TEXT,
+                notas TEXT,
+                creado_en TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_subvencion_docs_subv
+                ON subvencion_documentos(subvencion_id, estado);
+
+            CREATE TABLE IF NOT EXISTS subvencion_imputaciones (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                subvencion_id INTEGER NOT NULL REFERENCES subvenciones(id) ON DELETE CASCADE,
+                partida_id INTEGER REFERENCES partidas(id) ON DELETE SET NULL,
+                concepto TEXT NOT NULL,
+                categoria_gasto TEXT NOT NULL DEFAULT 'Directo',
+                fecha TEXT NOT NULL,
+                importe_total REAL NOT NULL DEFAULT 0.0,
+                importe_imputado REAL NOT NULL DEFAULT 0.0,
+                justificado INTEGER NOT NULL DEFAULT 0,
+                notas TEXT
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_subvencion_imp_subv
+                ON subvencion_imputaciones(subvencion_id, justificado);
+            ",
+        )?;
+        Ok(())
+    }
+
+    // ========================================================================
+    // v0.6.0: Gestión de Subvenciones y Redacción de Memorias
+    // ========================================================================
+
+    pub fn list_subvenciones(&self) -> Result<Vec<Subvencion>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT s.id, s.titulo, s.convocatoria, s.organo_concedente, s.expediente_ref,
+                    s.tipo_convocatoria, s.estado, s.ejercicio, s.proyecto_id, p.nombre,
+                    s.importe_solicitado, s.importe_concedido, s.aportacion_propia,
+                    s.limite_gastos_indirectos_pct, s.fecha_solicitud, s.fecha_resolucion,
+                    s.fecha_fin_ejecucion, s.fecha_limite_justificacion, s.dias_aviso,
+                    s.cuenta_bancaria_ref, s.notas, s.creado_en, s.actualizado_en
+             FROM subvenciones s
+             LEFT JOIN proyectos p ON p.id = s.proyecto_id
+             ORDER BY s.ejercicio DESC, s.id DESC",
+        )?;
+        let rows = stmt.query_map(params![], |row| {
+            Ok(Subvencion {
+                id: row.get(0)?,
+                titulo: row.get(1)?,
+                convocatoria: row.get::<_, Option<String>>(2)?.unwrap_or_default(),
+                organo_concedente: row.get::<_, Option<String>>(3)?.unwrap_or_default(),
+                expediente_ref: row.get(4)?,
+                tipo_convocatoria: row
+                    .get::<_, Option<String>>(5)?
+                    .unwrap_or_else(|| "Municipal".to_string()),
+                estado: row
+                    .get::<_, Option<String>>(6)?
+                    .unwrap_or_else(|| "Borrador".to_string()),
+                ejercicio: row.get(7)?,
+                proyecto_id: row.get(8)?,
+                proyecto_nombre: row.get(9)?,
+                importe_solicitado: row.get::<_, f64>(10).unwrap_or(0.0),
+                importe_concedido: row.get::<_, f64>(11).unwrap_or(0.0),
+                aportacion_propia: row.get::<_, f64>(12).unwrap_or(0.0),
+                limite_gastos_indirectos_pct: row.get(13)?,
+                fecha_solicitud: row.get(14)?,
+                fecha_resolucion: row.get(15)?,
+                fecha_fin_ejecucion: row.get(16)?,
+                fecha_limite_justificacion: row.get(17)?,
+                dias_aviso: row.get::<_, i32>(18).unwrap_or(15),
+                cuenta_bancaria_ref: row.get(19)?,
+                notas: row.get(20)?,
+                creado_en: row.get::<_, Option<String>>(21)?.unwrap_or_default(),
+                actualizado_en: row.get::<_, Option<String>>(22)?.unwrap_or_default(),
+            })
+        })?;
+        rows.collect()
+    }
+
+    pub fn insert_subvencion(&self, sub: &Subvencion) -> Result<Subvencion, String> {
+        let titulo = clean_opt_string(&sub.titulo)
+            .ok_or_else(|| "El título de la subvención es obligatorio.".to_string())?;
+        let proyecto_id = sub.proyecto_id.filter(|&id| id > 0);
+        let estado = clean_opt_string(&sub.estado).unwrap_or_else(|| "Borrador".to_string());
+        let tipo_conv = clean_opt_string(&sub.tipo_convocatoria)
+            .unwrap_or_else(|| "Municipal".to_string());
+        let dias_aviso = if sub.dias_aviso >= 0 { sub.dias_aviso } else { 15 };
+
+        self.conn
+            .execute(
+                "INSERT INTO subvenciones (
+                    titulo, convocatoria, organo_concedente, expediente_ref,
+                    tipo_convocatoria, estado, ejercicio, proyecto_id,
+                    importe_solicitado, importe_concedido, aportacion_propia,
+                    limite_gastos_indirectos_pct, fecha_solicitud, fecha_resolucion,
+                    fecha_fin_ejecucion, fecha_limite_justificacion, dias_aviso,
+                    cuenta_bancaria_ref, notas
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
+                params![
+                    titulo,
+                    sub.convocatoria.trim(),
+                    sub.organo_concedente.trim(),
+                    clean_opt_option_string(&sub.expediente_ref),
+                    tipo_conv,
+                    estado,
+                    sub.ejercicio,
+                    proyecto_id,
+                    sub.importe_solicitado.max(0.0),
+                    sub.importe_concedido.max(0.0),
+                    sub.aportacion_propia.max(0.0),
+                    sub.limite_gastos_indirectos_pct,
+                    clean_opt_option_string(&sub.fecha_solicitud),
+                    clean_opt_option_string(&sub.fecha_resolucion),
+                    clean_opt_option_string(&sub.fecha_fin_ejecucion),
+                    clean_opt_option_string(&sub.fecha_limite_justificacion),
+                    dias_aviso,
+                    clean_opt_option_string(&sub.cuenta_bancaria_ref),
+                    clean_opt_option_string(&sub.notas),
+                ],
+            )
+            .map_err(|e| format!("Error guardando subvención: {}", e))?;
+
+        let id = self.conn.last_insert_rowid();
+
+        let secciones_base = [
+            ("justificacion", "Justificación y necesidad", 1),
+            ("objetivos", "Objetivos generales y específicos", 2),
+            ("poblacion", "Población destinataria y alcance", 3),
+            ("cronograma", "Cronograma y plan de trabajo", 4),
+            ("indicadores", "Indicadores de evaluación e impacto", 5),
+            ("difusion", "Difusión y visibilidad", 6),
+        ];
+        for (clave, sec_titulo, orden) in secciones_base {
+            let _ = self.conn.execute(
+                "INSERT OR IGNORE INTO subvencion_secciones (subvencion_id, clave_seccion, titulo, orden, contenido)
+                 VALUES (?1, ?2, ?3, ?4, '')",
+                params![id, clave, sec_titulo, orden],
+            );
+        }
+
+        let docs_base = [
+            ("Certificado", "Certificado de estar al corriente", 1),
+            ("Terceros", "Ficha de alta de terceros / cuenta bancaria", 1),
+            ("Memoria", "Memoria técnica y económica firmada", 1),
+            ("Facturas", "Facturas, recibos y justificantes de pago", 1),
+            ("Difusion", "Pruebas de difusión y fotografías de actividad", 0),
+        ];
+        for (tipo_doc, nombre_doc, oblig) in docs_base {
+            let _ = self.conn.execute(
+                "INSERT INTO subvencion_documentos (subvencion_id, tipo_documento, nombre, obligatorio, estado)
+                 VALUES (?1, ?2, ?3, ?4, 'Pendiente')",
+                params![id, tipo_doc, nombre_doc, oblig],
+            );
+        }
+
+        self.list_subvenciones()
+            .map_err(|e| format!("Error recuperando subvención creada: {}", e))?
+            .into_iter()
+            .find(|s| s.id == id)
+            .ok_or_else(|| "Subvención creada pero no localizada".to_string())
+    }
+
+    pub fn update_subvencion_estado(
+        &self,
+        id: i64,
+        estado: &str,
+        importe_concedido: Option<f64>,
+        expediente_ref: Option<String>,
+    ) -> Result<(), String> {
+        let estado_limpio = clean_opt_string(estado)
+            .ok_or_else(|| "Estado de subvención no válido".to_string())?;
+        let exp_limpio = clean_opt_option_string(&expediente_ref);
+        let afectadas = self
+            .conn
+            .execute(
+                "UPDATE subvenciones
+                 SET estado = ?1,
+                     importe_concedido = COALESCE(?2, importe_concedido),
+                     expediente_ref = COALESCE(?3, expediente_ref),
+                     actualizado_en = datetime('now')
+                 WHERE id = ?4",
+                params![estado_limpio, importe_concedido, exp_limpio, id],
+            )
+            .map_err(|e| format!("Error actualizando subvención #{}: {}", id, e))?;
+        if afectadas == 0 {
+            return Err(format!("No se encontró la subvención #{}", id));
+        }
+        Ok(())
+    }
+
+    pub fn list_subvencion_secciones(
+        &self,
+        subvencion_id: i64,
+    ) -> Result<Vec<SubvencionSeccion>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, subvencion_id, clave_seccion, titulo, orden, contenido, max_caracteres, actualizado_en
+             FROM subvencion_secciones
+             WHERE subvencion_id = ?1
+             ORDER BY orden ASC, id ASC",
+        )?;
+        let rows = stmt.query_map(params![subvencion_id], |row| {
+            Ok(SubvencionSeccion {
+                id: row.get(0)?,
+                subvencion_id: row.get(1)?,
+                clave_seccion: row.get(2)?,
+                titulo: row.get(3)?,
+                orden: row.get(4)?,
+                contenido: row.get::<_, Option<String>>(5)?.unwrap_or_default(),
+                max_caracteres: row.get(6)?,
+                actualizado_en: row.get::<_, Option<String>>(7)?.unwrap_or_default(),
+            })
+        })?;
+        rows.collect()
+    }
+
+    pub fn upsert_subvencion_seccion(
+        &self,
+        subvencion_id: i64,
+        clave_seccion: &str,
+        titulo: &str,
+        orden: i32,
+        contenido: &str,
+        max_caracteres: Option<i32>,
+    ) -> Result<(), String> {
+        self.conn
+            .execute(
+                "INSERT INTO subvencion_secciones (
+                    subvencion_id, clave_seccion, titulo, orden, contenido, max_caracteres, actualizado_en
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, datetime('now'))
+                 ON CONFLICT(subvencion_id, clave_seccion) DO UPDATE SET
+                    titulo = excluded.titulo,
+                    orden = excluded.orden,
+                    contenido = excluded.contenido,
+                    max_caracteres = COALESCE(excluded.max_caracteres, subvencion_secciones.max_caracteres),
+                    actualizado_en = datetime('now')",
+                params![
+                    subvencion_id,
+                    clave_seccion.trim(),
+                    titulo.trim(),
+                    orden,
+                    contenido,
+                    max_caracteres,
+                ],
+            )
+            .map_err(|e| format!("Error guardando sección de memoria: {}", e))?;
+        Ok(())
+    }
+
+    pub fn list_subvencion_documentos(
+        &self,
+        subvencion_id: i64,
+    ) -> Result<Vec<SubvencionDocumento>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, subvencion_id, tipo_documento, nombre, obligatorio, estado,
+                    fecha_caducidad, ruta_archivo, notas, creado_en
+             FROM subvencion_documentos
+             WHERE subvencion_id = ?1
+             ORDER BY obligatorio DESC, id ASC",
+        )?;
+        let rows = stmt.query_map(params![subvencion_id], |row| {
+            Ok(SubvencionDocumento {
+                id: row.get(0)?,
+                subvencion_id: row.get(1)?,
+                tipo_documento: row.get(2)?,
+                nombre: row.get(3)?,
+                obligatorio: row.get::<_, i64>(4).unwrap_or(1) != 0,
+                estado: row
+                    .get::<_, Option<String>>(5)?
+                    .unwrap_or_else(|| "Pendiente".to_string()),
+                fecha_caducidad: row.get(6)?,
+                ruta_archivo: row.get(7)?,
+                notas: row.get(8)?,
+                creado_en: row.get::<_, Option<String>>(9)?.unwrap_or_default(),
+            })
+        })?;
+        rows.collect()
+    }
+
+    pub fn upsert_subvencion_documento(&self, doc: &SubvencionDocumento) -> Result<(), String> {
+        if doc.id > 0 {
+            self.conn
+                .execute(
+                    "UPDATE subvencion_documentos
+                     SET tipo_documento = ?1, nombre = ?2, obligatorio = ?3, estado = ?4,
+                         fecha_caducidad = ?5, ruta_archivo = ?6, notas = ?7
+                     WHERE id = ?8",
+                    params![
+                        doc.tipo_documento.trim(),
+                        doc.nombre.trim(),
+                        if doc.obligatorio { 1 } else { 0 },
+                        doc.estado.trim(),
+                        clean_opt_option_string(&doc.fecha_caducidad),
+                        clean_opt_option_string(&doc.ruta_archivo),
+                        clean_opt_option_string(&doc.notas),
+                        doc.id,
+                    ],
+                )
+                .map_err(|e| format!("Error actualizando documento de subvención: {}", e))?;
+        } else {
+            self.conn
+                .execute(
+                    "INSERT INTO subvencion_documentos (
+                        subvencion_id, tipo_documento, nombre, obligatorio, estado,
+                        fecha_caducidad, ruta_archivo, notas
+                     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                    params![
+                        doc.subvencion_id,
+                        doc.tipo_documento.trim(),
+                        doc.nombre.trim(),
+                        if doc.obligatorio { 1 } else { 0 },
+                        doc.estado.trim(),
+                        clean_opt_option_string(&doc.fecha_caducidad),
+                        clean_opt_option_string(&doc.ruta_archivo),
+                        clean_opt_option_string(&doc.notas),
+                    ],
+                )
+                .map_err(|e| format!("Error insertando documento de subvención: {}", e))?;
+        }
+        Ok(())
+    }
+
+    pub fn list_subvencion_imputaciones(
+        &self,
+        subvencion_id: i64,
+    ) -> Result<Vec<SubvencionImputacion>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, subvencion_id, partida_id, concepto, categoria_gasto, fecha,
+                    importe_total, importe_imputado, justificado, notas
+             FROM subvencion_imputaciones
+             WHERE subvencion_id = ?1
+             ORDER BY fecha DESC, id DESC",
+        )?;
+        let rows = stmt.query_map(params![subvencion_id], |row| {
+            Ok(SubvencionImputacion {
+                id: row.get(0)?,
+                subvencion_id: row.get(1)?,
+                partida_id: row.get(2)?,
+                concepto: row.get(3)?,
+                categoria_gasto: row
+                    .get::<_, Option<String>>(4)?
+                    .unwrap_or_else(|| "Directo".to_string()),
+                fecha: row.get(5)?,
+                importe_total: row.get::<_, f64>(6).unwrap_or(0.0),
+                importe_imputado: row.get::<_, f64>(7).unwrap_or(0.0),
+                justificado: row.get::<_, i64>(8).unwrap_or(0) != 0,
+                notas: row.get(9)?,
+            })
+        })?;
+        rows.collect()
+    }
+
+    pub fn insert_subvencion_imputacion(&self, imp: &SubvencionImputacion) -> Result<(), String> {
+        if let Some(ej) = Self::extraer_ejercicio_iso(&imp.fecha) {
+            if self.is_ejercicio_cerrado(ej)? {
+                return Err(format!(
+                    "El ejercicio {} está cerrado; no se pueden imputar gastos de esa fecha.",
+                    ej
+                ));
+            }
+        }
+        let partida_id = imp.partida_id.filter(|&id| id > 0);
+        self.conn
+            .execute(
+                "INSERT INTO subvencion_imputaciones (
+                    subvencion_id, partida_id, concepto, categoria_gasto, fecha,
+                    importe_total, importe_imputado, justificado, notas
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                params![
+                    imp.subvencion_id,
+                    partida_id,
+                    imp.concepto.trim(),
+                    clean_opt_string(&imp.categoria_gasto).unwrap_or_else(|| "Directo".to_string()),
+                    imp.fecha.trim(),
+                    imp.importe_total.max(0.0),
+                    imp.importe_imputado.max(0.0),
+                    if imp.justificado { 1 } else { 0 },
+                    clean_opt_option_string(&imp.notas),
+                ],
+            )
+            .map_err(|e| format!("Error guardando imputación de subvención: {}", e))?;
+        Ok(())
+    }
+
+    pub fn get_resumen_subvencion(&self, subvencion_id: i64) -> Result<ResumenSubvencion, String> {
+        let (
+            importe_solicitado,
+            importe_concedido,
+            aportacion_propia,
+            limite_ind_pct,
+            fecha_limite,
+            dias_aviso,
+        ): (f64, f64, f64, Option<f64>, Option<String>, i32) = self
+            .conn
+            .query_row(
+                "SELECT importe_solicitado, importe_concedido, aportacion_propia,
+                        limite_gastos_indirectos_pct, fecha_limite_justificacion, dias_aviso
+                 FROM subvenciones WHERE id = ?1",
+                params![subvencion_id],
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                        row.get::<_, i32>(5).unwrap_or(15),
+                    ))
+                },
+            )
+            .map_err(|e| format!("Subvención #{} no encontrada: {}", subvencion_id, e))?;
+
+        let imputaciones = self
+            .list_subvencion_imputaciones(subvencion_id)
+            .map_err(|e| format!("Error leyendo imputaciones: {}", e))?;
+
+        let total_imputado: f64 = imputaciones.iter().map(|i| i.importe_imputado).sum();
+        let total_justificado: f64 = imputaciones
+            .iter()
+            .filter(|i| i.justificado)
+            .map(|i| i.importe_imputado)
+            .sum();
+        let gastos_indirectos_imputados: f64 = imputaciones
+            .iter()
+            .filter(|i| i.categoria_gasto.eq_ignore_ascii_case("Indirecto"))
+            .map(|i| i.importe_imputado)
+            .sum();
+
+        let base_referencia = if importe_concedido > 0.0 {
+            importe_concedido
+        } else {
+            importe_solicitado
+        };
+        let pendiente_justificar = (base_referencia - total_justificado).max(0.0);
+
+        let exceso_indirectos = match limite_ind_pct {
+            Some(pct) if pct >= 0.0 => {
+                let tope = base_referencia * (pct / 100.0);
+                (gastos_indirectos_imputados - tope).max(0.0)
+            }
+            _ => 0.0,
+        };
+
+        let docs = self
+            .list_subvencion_documentos(subvencion_id)
+            .map_err(|e| format!("Error leyendo documentos: {}", e))?;
+        let docs_obligatorios_total = docs.iter().filter(|d| d.obligatorio).count() as i64;
+        let docs_obligatorios_ok = docs
+            .iter()
+            .filter(|d| d.obligatorio && d.estado.eq_ignore_ascii_case("Presentado"))
+            .count() as i64;
+
+        let hoy = Local::now().date_naive();
+        let dias_hasta_justificacion = fecha_limite.as_deref().and_then(|f| {
+            NaiveDate::parse_from_str(f.trim(), "%Y-%m-%d")
+                .ok()
+                .map(|d| (d - hoy).num_days())
+        });
+        let alerta_plazo = dias_hasta_justificacion
+            .map(|d| d <= dias_aviso as i64)
+            .unwrap_or(false);
+
+        Ok(ResumenSubvencion {
+            subvencion_id,
+            importe_solicitado,
+            importe_concedido,
+            aportacion_propia,
+            total_imputado,
+            total_justificado,
+            pendiente_justificar,
+            gastos_indirectos_imputados,
+            exceso_indirectos,
+            docs_obligatorios_ok,
+            docs_obligatorios_total,
+            dias_hasta_justificacion,
+            alerta_plazo,
+        })
+    }
+
+    pub fn generar_memoria_subvencion_html(&self, subvencion_id: i64) -> Result<String, String> {
+        let sub = self
+            .list_subvenciones()
+            .map_err(|e| format!("Error cargando subvención: {}", e))?
+            .into_iter()
+            .find(|s| s.id == subvencion_id)
+            .ok_or_else(|| format!("Subvención #{} no encontrada", subvencion_id))?;
+
+        let cfg = self.get_configuracion().unwrap_or_default();
+        let secciones = self
+            .list_subvencion_secciones(subvencion_id)
+            .map_err(|e| format!("Error cargando secciones: {}", e))?;
+        let resumen = self.get_resumen_subvencion(subvencion_id)?;
+
+        let dir_memorias = self.base_dir.join("memorias_subvenciones");
+        fs::create_dir_all(&dir_memorias)
+            .map_err(|e| format!("No se pudo crear carpeta de memorias: {}", e))?;
+
+        let file_name = format!(
+            "memoria_subvencion_{}_{}.html",
+            subvencion_id,
+            Local::now().format("%Y%m%d_%H%M%S")
+        );
+        let ruta_doc = dir_memorias.join(&file_name);
+
+        let bloques_html = secciones
+            .iter()
+            .map(|sec| {
+                format!(
+                    "<div class=\"box\"><h3>{}</h3><p>{}</p></div>",
+                    escape_html(&sec.titulo),
+                    escape_html(&sec.contenido).replace('\n', "<br>")
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("");
+
+        let nif_texto = cfg
+            .nif_cif
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("Pendiente");
+
+        let html = format!(
+            "<!doctype html><html lang=\"es\"><head><meta charset=\"utf-8\"><title>Memoria — {}</title>\
+             <style>body{{font-family:system-ui,sans-serif;max-width:840px;margin:2rem auto;color:#18222f;}}\
+             h1{{border-bottom:2px solid #1f5fa5;padding-bottom:.4rem;}}\
+             .box{{border:1px solid #d9e1e8;border-radius:8px;padding:1rem;margin:1rem 0;}}\
+             .grid{{display:grid;grid-template-columns:repeat(3,1fr);gap:.75rem;}}\
+             @media print{{.no-print{{display:none;}}}}</style></head><body>\
+             <div class=\"no-print\" style=\"margin-bottom:1rem;\"><button onclick=\"window.print()\">Imprimir / Guardar PDF</button></div>\
+             <h1>{}</h1>\
+             <p><strong>Entidad:</strong> {} (NIF/CIF: {}) · <strong>Ejercicio:</strong> {} · <strong>Estado:</strong> {}</p>\
+             <p><strong>Convocatoria:</strong> {} · <strong>Órgano:</strong> {} · <strong>Expediente:</strong> {}</p>\
+             <div class=\"box grid\">\
+             <div><strong>Solicitado:</strong> {:.2} €</div>\
+             <div><strong>Concedido:</strong> {:.2} €</div>\
+             <div><strong>Aportación propia:</strong> {:.2} €</div>\
+             <div><strong>Imputado:</strong> {:.2} €</div>\
+             <div><strong>Justificado:</strong> {:.2} €</div>\
+             <div><strong>Pendiente justificar:</strong> {:.2} €</div>\
+             </div>{}</body></html>",
+            escape_html(&sub.titulo),
+            escape_html(&sub.titulo),
+            escape_html(&cfg.nombre_asociacion),
+            escape_html(nif_texto),
+            sub.ejercicio,
+            escape_html(&sub.estado),
+            escape_html(&sub.convocatoria),
+            escape_html(&sub.organo_concedente),
+            escape_html(sub.expediente_ref.as_deref().unwrap_or("Pendiente")),
+            resumen.importe_solicitado,
+            resumen.importe_concedido,
+            resumen.aportacion_propia,
+            resumen.total_imputado,
+            resumen.total_justificado,
+            resumen.pendiente_justificar,
+            bloques_html,
+        );
+
+        fs::write(&ruta_doc, html.as_bytes())
+            .map_err(|e| format!("Error escribiendo memoria HTML: {}", e))?;
+
+        Ok(ruta_doc.to_string_lossy().to_string())
     }
 
     pub fn asiento_automatico_cuota_activo(&self) -> bool {
@@ -1391,13 +2150,6 @@ impl Database {
         let ruta_archivo = dir_recibos.join(format!("{}.html", nombre_seguro));
         let ruta_str = ruta_archivo.to_string_lossy().to_string();
 
-        let esc = |s: &str| {
-            s.replace('&', "&amp;")
-                .replace('<', "&lt;")
-                .replace('>', "&gt;")
-                .replace('"', "&quot;")
-        };
-
         let nif_cif_texto = cfg
             .nif_cif
             .as_deref()
@@ -1406,7 +2158,7 @@ impl Database {
             .unwrap_or("Pendiente");
 
         let separador_dir = match direccion_cfg.as_deref().map(str::trim) {
-            Some(d) if !d.is_empty() => format!(" · {}", esc(d)),
+            Some(d) if !d.is_empty() => format!(" · {}", escape_html(d)),
             _ => String::new(),
         };
 
@@ -1426,19 +2178,19 @@ impl Database {
              <table><thead><tr><th>Concepto</th><th>Forma de pago</th><th>Referencia</th><th>Fecha pago</th><th>Importe</th></tr></thead>\
              <tbody><tr><td>Cuota {:02}/{}</td><td>{}</td><td>{}</td><td>{}</td><td>{:.2} €</td></tr></tbody></table>\
              <div class=\"total\">Total: {:.2} €</div></div></body></html>",
-            esc(&numero_recibo),
-            esc(&cfg.nombre_asociacion),
-            esc(nif_cif_texto),
+            escape_html(&numero_recibo),
+            escape_html(&cfg.nombre_asociacion),
+            escape_html(nif_cif_texto),
             separador_dir,
-            esc(&numero_recibo),
-            esc(&fecha_emision),
-            esc(&estado),
-            esc(&socio_nombre),
+            escape_html(&numero_recibo),
+            escape_html(&fecha_emision),
+            escape_html(&estado),
+            escape_html(&socio_nombre),
             mes,
             ano,
-            esc(forma_pago.as_deref().unwrap_or("Transferencia")),
-            esc(referencia_bancaria.as_deref().unwrap_or("-")),
-            esc(fecha_pago.as_deref().unwrap_or("-")),
+            escape_html(forma_pago.as_deref().unwrap_or("Transferencia")),
+            escape_html(referencia_bancaria.as_deref().unwrap_or("-")),
+            escape_html(fecha_pago.as_deref().unwrap_or("-")),
             importe,
             importe,
         );
@@ -2973,14 +3725,8 @@ impl Database {
                 .map(|m| {
                     format!(
                         "<li>{} — {} ({:.1} h)</li>",
-                        m.monitor_nombre
-                            .replace('&', "&amp;")
-                            .replace('<', "&lt;")
-                            .replace('>', "&gt;"),
-                        m.rol
-                            .replace('&', "&amp;")
-                            .replace('<', "&lt;")
-                            .replace('>', "&gt;"),
+                        escape_html(&m.monitor_nombre),
+                        escape_html(&m.rol),
                         m.horas
                     )
                 })
@@ -3007,17 +3753,17 @@ impl Database {
              <div class=\"box\"><h3>Checklist normativo</h3>\
              <ul><li>Seguro RC: {}</li><li>Primeros auxilios: {}</li><li>RGPD inscripciones: {}</li><li>Plan autoprotección: {}</li></ul>\
              <p class=\"{}\">{}</p></div></body></html>",
-            tipo_limpio,
-            tipo_limpio,
-            cfg.nombre_asociacion,
-            fecha_borrador,
-            nombre,
-            tipo_act,
-            exp_ayto.as_deref().unwrap_or("Pendiente"),
-            f_ini,
-            f_fin,
-            horario,
-            ubicacion,
+            escape_html(&tipo_limpio),
+            escape_html(&tipo_limpio),
+            escape_html(&cfg.nombre_asociacion),
+            escape_html(&fecha_borrador),
+            escape_html(&nombre),
+            escape_html(&tipo_act),
+            escape_html(exp_ayto.as_deref().unwrap_or("Pendiente")),
+            escape_html(&f_ini),
+            escape_html(&f_fin),
+            escape_html(&horario),
+            escape_html(&ubicacion),
             aforo,
             inscritos,
             if via_pub != 0 { "Sí" } else { "No" },
@@ -3028,7 +3774,7 @@ impl Database {
             if checklist.rgpd_inscripciones { "OK" } else { "Pendiente" },
             if checklist.plan_autoproteccion { "OK" } else { "Pendiente" },
             if cumplimiento_ok { "ok" } else { "warn" },
-            obs,
+            escape_html(&obs),
         );
 
         fs::write(&ruta_doc, html.as_bytes())

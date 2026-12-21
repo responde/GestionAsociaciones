@@ -14,6 +14,7 @@
       --primary-hover: #174a82;
       --danger: #b42318;
       --ok: #067647;
+      --warn: #92400e;
       --border: #d9e1e8;
     }
     * { box-sizing: border-box; }
@@ -110,11 +111,13 @@
     th { color: var(--muted); font-size: 0.8rem; text-transform: uppercase; }
     .muted { color: var(--muted); font-size: 0.85rem; }
     .err { color: var(--danger); font-weight: 600; }
+    .ok-msg { color: var(--ok); font-weight: 600; }
     .badge {
       display: inline-block; padding: 0.15rem 0.5rem; border-radius: 999px;
       font-size: 0.76rem; font-weight: 700; background: #eef2f6; color: var(--text);
     }
     .badge.ok { background: #ecfdf3; color: var(--ok); }
+    .badge.warn { background: #fef3c7; color: var(--warn); }
     .badge.danger { background: #fef3f2; color: var(--danger); }
     .view { display: none; }
     .view.active { display: block; }
@@ -127,6 +130,88 @@
       font-size: 0.86rem;
       max-height: 360px;
       overflow: auto;
+    }
+    /* Subvenciones */
+    .subv-layout {
+      display: grid;
+      grid-template-columns: minmax(340px, 1.05fr) minmax(420px, 1.35fr);
+      gap: 1rem;
+      align-items: start;
+    }
+    @media (max-width: 1050px) { .subv-layout { grid-template-columns: 1fr; } }
+    tr.subv-selected { background: #e8f0fa; }
+    .subv-kpis {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+      gap: 0.6rem;
+      margin: 0.75rem 0 1rem;
+    }
+    .subv-kpi {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.6rem 0.7rem;
+      background: #f8fafc;
+    }
+    .subv-kpi small { display: block; color: var(--muted); font-size: 0.78rem; }
+    .subv-kpi strong { font-size: 1rem; }
+    .subv-subtabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 0.5rem;
+      margin: 0.8rem 0;
+    }
+    .subv-sec-card {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.75rem;
+      margin-bottom: 0.75rem;
+      background: #fcfcfd;
+    }
+    .subv-sec-head {
+      display: flex;
+      justify-content: space-between;
+      gap: 0.5rem;
+      align-items: center;
+      margin-bottom: 0.4rem;
+      flex-wrap: wrap;
+    }
+    dialog.subv-dialog {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.2rem;
+      max-width: 720px;
+      width: 92vw;
+      background: var(--card);
+      color: var(--text);
+    }
+    dialog.subv-dialog::backdrop { background: rgba(15, 23, 42, 0.45); }
+    .subv-alert-banner {
+      border: 1px solid #f59e0b;
+      background: #fffbeb;
+      color: #78350f;
+      border-radius: 10px;
+      padding: 0.65rem 0.9rem;
+      margin-bottom: 0.85rem;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .subv-alert-banner.danger {
+      border-color: var(--danger);
+      background: #fef3f2;
+      color: var(--danger);
+    }
+    .subv-preview-frame {
+      width: 100%;
+      min-height: 320px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: #fff;
+      margin-top: 0.6rem;
     }
   </style>
 </head>
@@ -150,6 +235,7 @@
       <button type="button" data-view="contabilidad">Contabilidad</button>
       <button type="button" data-view="bancos">Bancos</button>
       <button type="button" data-view="proyectos">Proyectos</button>
+      <button type="button" data-view="subvenciones">Subvenciones</button>
       <button type="button" data-view="activos">Activos</button>
       <button type="button" data-view="actividades">Actividades y Papeleo</button>
       <button type="button" data-view="instancias">Instancias</button>
@@ -389,6 +475,108 @@
             </table>
           </div>
         </div>
+      </section>
+
+      <!-- v0.6.0: SUBVENCIONES Y MEMORIAS -->
+      <section id="view-subvenciones" class="view">
+        <div class="card">
+          <div id="subvAlertasBanner" class="subv-alert-banner" style="display:none;"></div>
+          <div class="subv-sec-head">
+            <div>
+              <h2 style="margin:0;">Subvenciones y Memorias</h2>
+              <div class="muted">Convocatorias, redacción de memorias, checklist documental e imputación de gastos.</div>
+            </div>
+            <div class="row" style="margin-bottom:0;">
+              <label style="margin:0;">Ejercicio
+                <select id="subvFiltroEjercicio">
+                  <option value="">Todos</option>
+                </select>
+              </label>
+              <label style="margin:0;">Estado
+                <select id="subvFiltroEstado">
+                  <option value="">Todos</option>
+                  <option value="Borrador">Borrador</option>
+                  <option value="Solicitada">Solicitada</option>
+                  <option value="Concedida">Concedida</option>
+                  <option value="En justificación">En justificación</option>
+                  <option value="Justificada">Justificada</option>
+                  <option value="Denegada">Denegada</option>
+                </select>
+              </label>
+              <button type="button" id="btnRefrescarSubvenciones">Refrescar</button>
+              <button type="button" class="primary" id="btnNuevaSubvencion">+ Nueva subvención</button>
+            </div>
+          </div>
+          <p id="subvEstadoMsg" class="muted"></p>
+        </div>
+
+        <div class="subv-layout">
+          <div class="card">
+            <h3>Expedientes</h3>
+            <div class="table-wrap">
+              <table id="tablaSubvenciones">
+                <thead>
+                  <tr>
+                    <th>Título / Ref.</th><th>Ej.</th><th>Estado</th><th>Solicitado</th><th>Concedido</th><th>Límite</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card" id="subvDetalleCard">
+            <p class="muted">Selecciona una subvención para gestionar su memoria, documentos, imputaciones y estado.</p>
+          </div>
+        </div>
+
+        <dialog id="modalNuevaSubvencion" class="subv-dialog">
+          <form id="formNuevaSubvencion">
+            <h3 style="margin-top:0;">Nueva subvención</h3>
+            <div class="row">
+              <label style="flex:2;min-width:14rem;">Título * <input name="titulo" required /></label>
+              <label style="width:7rem;">Ejercicio * <input name="ejercicio" type="number" min="2000" max="2099" value="2026" required /></label>
+            </div>
+            <div class="row">
+              <label style="flex:1;min-width:12rem;">Convocatoria <input name="convocatoria" /></label>
+              <label style="flex:1;min-width:12rem;">Órgano concedente <input name="organo_concedente" /></label>
+            </div>
+            <div class="row">
+              <label>Tipo
+                <select name="tipo_convocatoria">
+                  <option value="Municipal">Municipal</option>
+                  <option value="Autonómica">Autonómica</option>
+                  <option value="Estatal">Estatal</option>
+                  <option value="Europea">Europea</option>
+                  <option value="Privada">Privada</option>
+                </select>
+              </label>
+              <label>Expediente ref. <input name="expediente_ref" /></label>
+              <label>Proyecto
+                <select name="proyecto_id" id="subvProyectoSelect">
+                  <option value="">-- Sin proyecto --</option>
+                </select>
+              </label>
+            </div>
+            <div class="row">
+              <label>Importe solicitado (€) <input name="importe_solicitado" type="number" step="0.01" min="0" value="0" /></label>
+              <label>Aportación propia (€) <input name="aportacion_propia" type="number" step="0.01" min="0" value="0" /></label>
+              <label>Límite indirectos (%) <input name="limite_gastos_indirectos_pct" type="number" step="0.1" min="0" max="100" /></label>
+            </div>
+            <div class="row">
+              <label>Fecha límite justificación <input name="fecha_limite_justificacion" type="date" /></label>
+              <label>Días aviso <input name="dias_aviso" type="number" min="0" value="15" style="width:6rem;" /></label>
+              <label style="flex:1;min-width:10rem;">Cuenta ref. <input name="cuenta_bancaria_ref" /></label>
+            </div>
+            <div class="row">
+              <label style="flex:1;">Notas <textarea name="notas" rows="2"></textarea></label>
+            </div>
+            <div class="row" style="justify-content:flex-end;margin-bottom:0;">
+              <button type="button" id="btnCancelarSubvencion">Cancelar</button>
+              <button type="submit" class="primary">Guardar subvención</button>
+            </div>
+          </form>
+        </dialog>
       </section>
 
       <!-- ACTIVOS -->
@@ -632,6 +820,7 @@
                 <option value="activos">Inventario de activos</option>
                 <option value="instancias">Registro de instancias</option>
                 <option value="transparencia">Transparencia y RGPD</option>
+                <option value="subvenciones">Resumen de subvenciones</option>
               </select>
             </label>
             <label>
@@ -726,6 +915,17 @@
     let tramitesCache = [];
     let informeSeleccionado = null;
 
+    // v0.6.0 Subvenciones state
+    const subvState = {
+      items: [],
+      selectedId: null,
+      subtab: "memoria",
+      secciones: [],
+      documentos: [],
+      imputaciones: [],
+      resumen: null,
+    };
+
     function hoyIso() {
       return new Date().toISOString().slice(0, 10);
     }
@@ -736,6 +936,10 @@
         .replaceAll("<", "&lt;")
         .replaceAll(">", "&gt;")
         .replaceAll('"', "&quot;");
+    }
+
+    function fmtEur(n) {
+      return `${Number(n || 0).toFixed(2)} €`;
     }
 
     function setFieldMsg(id, msg, isErr = false) {
@@ -749,8 +953,32 @@
       const tauri = window.__TAURI__;
       if (tauri?.core?.invoke) return tauri.core.invoke(cmd, args);
       if (tauri?.invoke) return tauri.invoke(cmd, args);
+      if (window.__TAURI_INTERNALS__?.invoke) return window.__TAURI_INTERNALS__.invoke(cmd, args);
       throw new Error("Tauri invoke no disponible");
     }
+
+    const subvBridge = {
+      update: (subvencion) =>
+        window.subvencionesBridge?.update
+          ? window.subvencionesBridge.update(subvencion)
+          : tauriInvoke("update_subvencion", { subvencion }),
+      remove: (subvencionId) =>
+        window.subvencionesBridge?.remove
+          ? window.subvencionesBridge.remove(subvencionId)
+          : tauriInvoke("delete_subvencion", { subvencionId }),
+      removeDocumento: (documentoId) =>
+        window.subvencionesBridge?.removeDocumento
+          ? window.subvencionesBridge.removeDocumento(documentoId)
+          : tauriInvoke("delete_subvencion_documento", { documentoId }),
+      removeImputacion: (imputacionId) =>
+        window.subvencionesBridge?.removeImputacion
+          ? window.subvencionesBridge.removeImputacion(imputacionId)
+          : tauriInvoke("delete_subvencion_imputacion", { imputacionId }),
+      generarInforme: (formato = "html", rutaSalida = null) =>
+        window.subvencionesBridge?.generarInforme
+          ? window.subvencionesBridge.generarInforme(formato, rutaSalida)
+          : tauriInvoke("generar_informe", { tipo: "subvenciones", formato, rutaSalida }),
+    };
 
     async function runAction(fn, { okMsg = "", errMsg = "Error", targetId = "globalStatus" } = {}) {
       try {
@@ -786,6 +1014,175 @@
         document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${view}`));
       });
     });
+
+    // --- Alertas de plazos de justificación ---
+    function renderAlertasSubvenciones() {
+      const cont = document.getElementById("subvAlertasBanner");
+      if (!cont) return;
+      const activas = (subvState.items || []).filter(
+        (s) => s.fecha_limite_justificacion && !["Justificada", "Denegada"].includes(s.estado)
+      );
+      const urgentes = activas
+        .map((s) => ({ s, dias: diasHastaIso(s.fecha_limite_justificacion) }))
+        .filter((x) => x.dias !== null && x.dias <= Number(x.s.dias_aviso ?? 15))
+        .sort((a, b) => a.dias - b.dias);
+
+      if (!urgentes.length) {
+        cont.style.display = "none";
+        cont.innerHTML = "";
+        return;
+      }
+
+      const hayVencidas = urgentes.some((x) => x.dias < 0);
+      cont.className = `subv-alert-banner ${hayVencidas ? "danger" : ""}`;
+      cont.style.display = "flex";
+      cont.innerHTML = `
+        <div>
+          <strong>Alertas de justificación (${urgentes.length}):</strong>
+          ${urgentes.map(({ s, dias }) =>
+            `<button type="button" data-jump-subv="${s.id}" style="margin-left:0.35rem;">${escapeHtml(s.titulo)} (${dias < 0 ? `vencida ${Math.abs(dias)}d` : `${dias}d`})</button>`
+          ).join("")}
+        </div>
+      `;
+      cont.querySelectorAll("[data-jump-subv]").forEach((btn) => {
+        btn.addEventListener("click", () => seleccionarSubvencion(Number(btn.dataset.jumpSubv)));
+      });
+    }
+
+    // --- Modal de edición completa de subvención ---
+    function abrirModalEditarSubvencion(sub) {
+      let dlg = document.getElementById("modalEditarSubvencion");
+      if (!dlg) {
+        dlg = document.createElement("dialog");
+        dlg.id = "modalEditarSubvencion";
+        dlg.className = "subv-dialog";
+        dlg.innerHTML = `
+          <form id="formEditarSubvencion">
+            <h3 style="margin-top:0;">Editar subvención</h3>
+            <input type="hidden" name="id" />
+            <div class="row">
+              <label style="flex:2;min-width:14rem;">Título * <input name="titulo" required /></label>
+              <label style="width:7rem;">Ejercicio * <input name="ejercicio" type="number" min="2000" max="2099" required /></label>
+            </div>
+            <div class="row">
+              <label style="flex:1;min-width:12rem;">Convocatoria <input name="convocatoria" /></label>
+              <label style="flex:1;min-width:12rem;">Órgano concedente <input name="organo_concedente" /></label>
+            </div>
+            <div class="row">
+              <label>Tipo
+                <select name="tipo_convocatoria">
+                  <option value="Municipal">Municipal</option>
+                  <option value="Autonómica">Autonómica</option>
+                  <option value="Estatal">Estatal</option>
+                  <option value="Europea">Europea</option>
+                  <option value="Privada">Privada</option>
+                </select>
+              </label>
+              <label>Expediente ref. <input name="expediente_ref" /></label>
+              <label>Estado
+                <select name="estado">
+                  <option value="Borrador">Borrador</option>
+                  <option value="Solicitada">Solicitada</option>
+                  <option value="Concedida">Concedida</option>
+                  <option value="En justificación">En justificación</option>
+                  <option value="Justificada">Justificada</option>
+                  <option value="Denegada">Denegada</option>
+                </select>
+              </label>
+            </div>
+            <div class="row">
+              <label>Solicitado (€) <input name="importe_solicitado" type="number" step="0.01" min="0" /></label>
+              <label>Concedido (€) <input name="importe_concedido" type="number" step="0.01" min="0" /></label>
+              <label>Aportación propia (€) <input name="aportacion_propia" type="number" step="0.01" min="0" /></label>
+              <label>Límite indirectos (%) <input name="limite_gastos_indirectos_pct" type="number" step="0.1" min="0" max="100" /></label>
+            </div>
+            <div class="row">
+              <label>Límite justificación <input name="fecha_limite_justificacion" type="date" /></label>
+              <label>Días aviso <input name="dias_aviso" type="number" min="0" style="width:6rem;" /></label>
+              <label style="flex:1;min-width:10rem;">Cuenta ref. <input name="cuenta_bancaria_ref" /></label>
+            </div>
+            <div class="row">
+              <label style="flex:1;">Notas <textarea name="notas" rows="2"></textarea></label>
+            </div>
+            <div class="row" style="justify-content:space-between;margin-bottom:0;">
+              <button type="button" class="danger" id="btnEliminarSubvencion">Eliminar expediente</button>
+              <div class="row" style="margin-bottom:0;">
+                <button type="button" id="btnCancelarEditarSubv">Cancelar</button>
+                <button type="submit" class="primary">Guardar cambios</button>
+              </div>
+            </div>
+          </form>
+        `;
+        document.getElementById("view-subvenciones")?.appendChild(dlg);
+      }
+
+      const form = dlg.querySelector("#formEditarSubvencion");
+      for (const [k, v] of Object.entries(sub)) {
+        const el = form.elements.namedItem(k);
+        if (el) el.value = v ?? "";
+      }
+
+      dlg.querySelector("#btnCancelarEditarSubv").onclick = () => dlg.close();
+      dlg.querySelector("#btnEliminarSubvencion").onclick = async () => {
+        if (!confirm(`¿Eliminar la subvención "${sub.titulo}"?`)) return;
+        await runAction(async () => {
+          await subvBridge.remove(sub.id);
+          dlg.close();
+          subvState.selectedId = null;
+          await cargarSubvenciones();
+        }, { okMsg: "Subvención eliminada.", errMsg: "No se pudo eliminar la subvención", targetId: "subvEstadoMsg" });
+      };
+
+      form.onsubmit = async (ev) => {
+        ev.preventDefault();
+        const fd = new FormData(form);
+        const limRaw = String(fd.get("limite_gastos_indirectos_pct") || "").trim();
+        const actualizada = {
+          ...sub,
+          titulo: String(fd.get("titulo") || "").trim(),
+          ejercicio: Number(fd.get("ejercicio") || sub.ejercicio),
+          convocatoria: String(fd.get("convocatoria") || "").trim(),
+          organo_concedente: String(fd.get("organo_concedente") || "").trim(),
+          tipo_convocatoria: String(fd.get("tipo_convocatoria") || sub.tipo_convocatoria),
+          expediente_ref: String(fd.get("expediente_ref") || "").trim() || null,
+          estado: String(fd.get("estado") || sub.estado),
+          importe_solicitado: Number(fd.get("importe_solicitado") || 0),
+          importe_concedido: Number(fd.get("importe_concedido") || 0),
+          aportacion_propia: Number(fd.get("aportacion_propia") || 0),
+          limite_gastos_indirectos_pct: limRaw === "" ? null : Number(limRaw),
+          fecha_limite_justificacion: String(fd.get("fecha_limite_justificacion") || "").trim() || null,
+          dias_aviso: Number(fd.get("dias_aviso") ?? 15),
+          cuenta_bancaria_ref: String(fd.get("cuenta_bancaria_ref") || "").trim() || null,
+          notas: String(fd.get("notas") || "").trim() || null,
+        };
+        await runAction(async () => {
+          await subvBridge.update(actualizada);
+          dlg.close();
+          await cargarSubvenciones(sub.id);
+        }, { okMsg: "Subvención actualizada.", errMsg: "Error actualizando subvención", targetId: "subvEstadoMsg" });
+      };
+
+      dlg.showModal();
+    }
+
+    // --- Acciones extra en Memoria (copiar, vista previa embebida, imprimir) ---
+    async function mostrarVistaPreviaMemoriaHtml(ruta, htmlTexto = null) {
+      const wrap = document.getElementById("subvMemoriaPreviewWrap");
+      const frame = document.getElementById("subvMemoriaFrame");
+      if (!wrap || !frame) return;
+      const contenido = htmlTexto ?? (await tauriInvoke("leer_informe", { rutaArchivo: ruta }).catch(() => ""));
+      if (!contenido) return;
+      wrap.style.display = "block";
+      frame.srcdoc = contenido;
+      frame.dataset.lastRuta = ruta || "";
+    }
+
+    function imprimirFrameMemoria() {
+      const frame = document.getElementById("subvMemoriaFrame");
+      if (!frame?.contentWindow) return;
+      frame.contentWindow.focus();
+      frame.contentWindow.print();
+    }
 
     // Configuración
     let cfgLogoDataUrlPreview = null;
@@ -901,19 +1298,14 @@
       if (!tbody) return;
       tbody.innerHTML = sociosCache.length
         ? sociosCache.map((s) => {
-            const perLabel =
-              s.periodicidad_cuota === 3
-                ? "Anual"
-                : s.periodicidad_cuota === 2
-                  ? "Semestral"
-                  : "Mensual";
+            const perLabel = s.periodicidad_cuota === 3 ? "Anual" : s.periodicidad_cuota === 2 ? "Semestral" : "Mensual";
             return `
               <tr>
                 <td>${s.id}</td>
                 <td><strong>${escapeHtml(s.apellidos)}, ${escapeHtml(s.nombre)}</strong><br><span class="muted">${escapeHtml(s.direccion || "")}</span></td>
                 <td>${escapeHtml(s.dni || "")}</td>
                 <td>${escapeHtml(s.email || "")}<br><span class="muted">${escapeHtml(s.telefono || "")}</span></td>
-                <td>${Number(s.cuota_mensual || 0).toFixed(2)} €<br><span class="muted">${perLabel}</span></td>
+                <td>${fmtEur(s.cuota_mensual)}<br><span class="muted">${perLabel}</span></td>
                 <td><span class="badge ${s.estado === "Activo" ? "ok" : ""}">${escapeHtml(s.estado)}</span></td>
                 <td>${escapeHtml(s.rgpd_consentimiento_fecha || "-")} ${escapeHtml(s.rgpd_version || "")}</td>
                 <td><button type="button" data-edit-socio="${s.id}">Editar</button></td>
@@ -1013,13 +1405,13 @@
                     <td>${c.id}</td>
                     <td>${escapeHtml(c.socio_nombre)}</td>
                     <td>${String(c.mes).padStart(2, "0")}/${c.año}</td>
-                    <td>${Number(c.importe || 0).toFixed(2)} €</td>
+                    <td>${fmtEur(c.importe)}</td>
                     <td><span class="badge ${esPagada ? "ok" : ""}">${escapeHtml(c.estado)}</span></td>
                     <td>${escapeHtml(c.fecha_pago || "-")}</td>
                     <td>${escapeHtml(c.numero_recibo || "-")}</td>
                     <td>
                       ${accionPago}
-                      <button type="button" data-recibo-cuota="${c.id}" data-recibo-ruta="${escapeHtml(c.ruta_recibo_pdf || "")}" data-recibo-estado="${escapeHtml(c.estado || "")}">Recibo</button>
+                      <button type="button" data-recibo-cuota="${c.id}">Recibo</button>
                     </td>
                   </tr>
                 `;
@@ -1072,17 +1464,11 @@
       }, { okMsg: "Cuota pagada.", errMsg: "Error pagando cuota", targetId: "cuotasEstado" });
     });
 
-    document.getElementById("filtroEstadoCuotas")?.addEventListener("change", () =>
-      runAction(cargarCuotasPendientes, { errMsg: "Error cargando cuotas", targetId: "cuotasEstado" })
-    );
-
-    document.getElementById("cuotaMes")?.addEventListener("change", () =>
-      runAction(cargarCuotasPendientes, { errMsg: "Error cargando cuotas", targetId: "cuotasEstado" })
-    );
-
-    document.getElementById("cuotaAno")?.addEventListener("change", () =>
-      runAction(cargarCuotasPendientes, { errMsg: "Error cargando cuotas", targetId: "cuotasEstado" })
-    );
+    for (const id of ["filtroEstadoCuotas", "cuotaMes", "cuotaAno"]) {
+      document.getElementById(id)?.addEventListener("change", () =>
+        runAction(cargarCuotasPendientes, { errMsg: "Error cargando cuotas", targetId: "cuotasEstado" })
+      );
+    }
 
     document.getElementById("btnRefrescarCuotas")?.addEventListener("click", () =>
       runAction(cargarCuotasPendientes, { errMsg: "Error cargando cuotas", targetId: "cuotasEstado" })
@@ -1106,7 +1492,7 @@
         tauriInvoke("list_partidas"),
       ]);
       document.getElementById("balanceTexto").textContent =
-        `Activo: ${Number(bal.activo_total || 0).toFixed(2)} € · Patrimonio neto: ${Number(bal.patrimonio_neto || 0).toFixed(2)} €`;
+        `Activo: ${fmtEur(bal.activo_total)} · Patrimonio neto: ${fmtEur(bal.patrimonio_neto)}`;
       const tbody = document.querySelector("#tablaPartidas tbody");
       if (!tbody) return;
       tbody.innerHTML = partidas.length
@@ -1115,7 +1501,7 @@
               <td>${escapeHtml(p.fecha)}</td>
               <td>${escapeHtml(p.descripcion)}</td>
               <td>${escapeHtml(p.tipo)}</td>
-              <td>${Number(p.importe || 0).toFixed(2)} €</td>
+              <td>${fmtEur(p.importe)}</td>
               <td>${escapeHtml(p.proyecto_nombre || (p.proyecto_id ? `#${p.proyecto_id}` : "-"))}</td>
               <td>${escapeHtml(p.referencia || "")}</td>
             </tr>
@@ -1132,10 +1518,10 @@
             <tr>
               <td><strong>${c.ejercicio}</strong></td>
               <td>${escapeHtml(c.fecha_cierre)}</td>
-              <td>${Number(c.total_ingresos || 0).toFixed(2)} €</td>
-              <td>${Number(c.total_gastos || 0).toFixed(2)} €</td>
-              <td>${Number(c.total_cuotas_cobradas || 0).toFixed(2)} €</td>
-              <td>${Number(c.resultado_neto || 0).toFixed(2)} €</td>
+              <td>${fmtEur(c.total_ingresos)}</td>
+              <td>${fmtEur(c.total_gastos)}</td>
+              <td>${fmtEur(c.total_cuotas_cobradas)}</td>
+              <td>${fmtEur(c.resultado_neto)}</td>
               <td>${escapeHtml(c.notas || "-")}</td>
               <td><button type="button" data-reabrir-ejercicio="${c.ejercicio}">Reabrir</button></td>
             </tr>
@@ -1196,7 +1582,7 @@
               <td>${escapeHtml(m.fecha)}</td>
               <td>${escapeHtml(m.concepto)}</td>
               <td>${escapeHtml(m.tipo)}</td>
-              <td>${Number(m.importe || 0).toFixed(2)} €</td>
+              <td>${fmtEur(m.importe)}</td>
               <td>${escapeHtml(m.socio_nombre || "-")}</td>
               <td><span class="badge ${m.estado_conciliacion === "conciliado" ? "ok" : ""}">${escapeHtml(m.estado_conciliacion || "sin_asignar")}</span></td>
               <td><button type="button" data-concil-mov="${m.id}">Conciliar</button></td>
@@ -1209,7 +1595,7 @@
       const mov = bancosCache.find((m) => Number(m.id) === Number(movId));
       if (!mov) return;
       document.getElementById("concilMovId").value = String(mov.id);
-      document.getElementById("concilMovLabel").textContent = `#${mov.id} · ${mov.fecha} · ${Number(mov.importe || 0).toFixed(2)} €`;
+      document.getElementById("concilMovLabel").textContent = `#${mov.id} · ${mov.fecha} · ${fmtEur(mov.importe)}`;
       document.getElementById("concilSocioSelect").value = mov.socio_id ? String(mov.socio_id) : "";
       document.getElementById("cardConciliacion").style.display = "block";
       await cargarCuotasSugeridas(mov.id);
@@ -1220,7 +1606,7 @@
       if (!sel) return;
       const cuotas = await tauriInvoke("sugerir_cuotas_para_movimiento", { movimientoId: Number(movId) }).catch(() => []);
       sel.innerHTML = `<option value="">-- Solo asignar socio --</option>` + cuotas.map((c) =>
-        `<option value="${c.id}">#${c.id} · ${escapeHtml(c.socio_nombre)} (${String(c.mes).padStart(2, "0")}/${c.año}) · ${Number(c.importe || 0).toFixed(2)} €</option>`
+        `<option value="${c.id}">#${c.id} · ${escapeHtml(c.socio_nombre)} (${String(c.mes).padStart(2, "0")}/${c.año}) · ${fmtEur(c.importe)}</option>`
       ).join("");
     }
 
@@ -1289,27 +1675,33 @@
       const ejec = await tauriInvoke("get_ejecucion_proyectos");
       proyectosCache = ejec;
       const tbody = document.querySelector("#tablaProyectos tbody");
-      if (!tbody) return;
-      tbody.innerHTML = ejec.length
-        ? ejec.map((p) => `
-            <tr>
-              <td>${p.proyecto_id}</td>
-              <td>${escapeHtml(p.proyecto_nombre)}</td>
-              <td>${Number(p.presupuesto || 0).toFixed(2)} €</td>
-              <td>${Number(p.ingresos_asociados || 0).toFixed(2)} €</td>
-              <td>${Number(p.gastos_asociados || 0).toFixed(2)} €</td>
-              <td>${Number(p.saldo_proyecto || 0).toFixed(2)} €</td>
-            </tr>
-          `).join("")
-        : `<tr><td colspan="6">Sin proyectos.</td></tr>`;
+      if (tbody) {
+        tbody.innerHTML = ejec.length
+          ? ejec.map((p) => `
+              <tr>
+                <td>${p.proyecto_id}</td>
+                <td>${escapeHtml(p.proyecto_nombre)}</td>
+                <td>${fmtEur(p.presupuesto)}</td>
+                <td>${fmtEur(p.ingresos_asociados)}</td>
+                <td>${fmtEur(p.gastos_asociados)}</td>
+                <td>${fmtEur(p.saldo_proyecto)}</td>
+              </tr>
+            `).join("")
+          : `<tr><td colspan="6">Sin proyectos.</td></tr>`;
+      }
 
+      const optsProy = ejec.map((p) => `<option value="${p.proyecto_id}">#${p.proyecto_id} · ${escapeHtml(p.proyecto_nombre)}</option>`).join("");
       const selProy = document.getElementById("partidaProyecto");
       if (selProy) {
         const prev = selProy.value;
-        selProy.innerHTML = `<option value="">-- Sin proyecto --</option>` + ejec.map((p) =>
-          `<option value="${p.proyecto_id}">#${p.proyecto_id} · ${escapeHtml(p.proyecto_nombre)}</option>`
-        ).join("");
+        selProy.innerHTML = `<option value="">-- Sin proyecto --</option>${optsProy}`;
         selProy.value = prev;
+      }
+      const subvProy = document.getElementById("subvProyectoSelect");
+      if (subvProy) {
+        const prev = subvProy.value;
+        subvProy.innerHTML = `<option value="">-- Sin proyecto --</option>${optsProy}`;
+        subvProy.value = prev;
       }
     }
 
@@ -1332,6 +1724,418 @@
       }, { okMsg: "Proyecto creado.", errMsg: "Error creando proyecto" });
     });
 
+    // v0.6.0: Subvenciones
+    function poblarFiltroEjerciciosSubv() {
+      const sel = document.getElementById("subvFiltroEjercicio");
+      if (!sel) return;
+      const prev = sel.value;
+      const years = [...new Set(subvState.items.map((s) => s.ejercicio).filter(Boolean))].sort((a, b) => b - a);
+      sel.innerHTML = `<option value="">Todos</option>` + years.map((y) => `<option value="${y}">${y}</option>`).join("");
+      if (years.includes(Number(prev))) sel.value = prev;
+    }
+
+    function renderListaSubvenciones() {
+      const tbody = document.querySelector("#tablaSubvenciones tbody");
+      if (!tbody) return;
+      const ej = document.getElementById("subvFiltroEjercicio")?.value || "";
+      const est = document.getElementById("subvFiltroEstado")?.value || "";
+      const filtradas = subvState.items.filter((s) => {
+        if (ej && String(s.ejercicio) !== ej) return false;
+        if (est && s.estado !== est) return false;
+        return true;
+      });
+      tbody.innerHTML = filtradas.length
+        ? filtradas.map((s) => `
+            <tr data-subv-id="${s.id}" class="${s.id === subvState.selectedId ? "subv-selected" : ""}" style="cursor:pointer;">
+              <td><strong>${escapeHtml(s.titulo)}</strong><br><span class="muted">${escapeHtml(s.expediente_ref || s.organo_concedente || "")}</span></td>
+              <td>${s.ejercicio}</td>
+              <td><span class="badge">${escapeHtml(s.estado)}</span></td>
+              <td>${fmtEur(s.importe_solicitado)}</td>
+              <td>${fmtEur(s.importe_concedido)}</td>
+              <td>${escapeHtml(s.fecha_limite_justificacion || "-")}</td>
+            </tr>
+          `).join("")
+        : `<tr><td colspan="6">Sin subvenciones registradas.</td></tr>`;
+    }
+
+    function renderDetalleSubvencion() {
+      const card = document.getElementById("subvDetalleCard");
+      if (!card) return;
+      const sub = subvState.items.find((s) => Number(s.id) === Number(subvState.selectedId));
+      if (!sub) {
+        card.innerHTML = `<p class="muted">Selecciona una subvención para gestionar su memoria, documentos, imputaciones y estado.</p>`;
+        return;
+      }
+      const r = subvState.resumen || {};
+      const dias = r.dias_hasta_justificacion;
+      const plazoBadge = dias === null || dias === undefined
+        ? `<span class="badge">Sin límite</span>`
+        : dias < 0
+          ? `<span class="badge danger">Vencida (${Math.abs(dias)}d)</span>`
+          : r.alerta_plazo
+            ? `<span class="badge warn">Aviso (${dias}d)</span>`
+            : `<span class="badge ok">En plazo (${dias}d)</span>`;
+
+      card.innerHTML = `
+        <div class="subv-sec-head">
+          <div>
+            <h3 style="margin:0;">${escapeHtml(sub.titulo)}</h3>
+            <div class="muted">${escapeHtml(sub.convocatoria || "")} · ${escapeHtml(sub.organo_concedente || "")} · Ej. ${sub.ejercicio}</div>
+          </div>
+          <div class="row" style="margin-bottom:0;">
+            ${plazoBadge}
+            <button type="button" id="btnEditarSubvencion">Editar</button>
+            <button type="button" class="primary" id="btnGenerarMemoriaSubv">Generar memoria HTML</button>
+          </div>
+        </div>
+
+        <div class="subv-kpis">
+          <div class="subv-kpi"><small>Solicitado</small><strong>${fmtEur(r.importe_solicitado ?? sub.importe_solicitado)}</strong></div>
+          <div class="subv-kpi"><small>Concedido</small><strong>${fmtEur(r.importe_concedido ?? sub.importe_concedido)}</strong></div>
+          <div class="subv-kpi"><small>Imputado</small><strong>${fmtEur(r.total_imputado)}</strong></div>
+          <div class="subv-kpi"><small>Justificado</small><strong>${fmtEur(r.total_justificado)}</strong></div>
+          <div class="subv-kpi"><small>Pendiente justificar</small><strong>${fmtEur(r.pendiente_justificar)}</strong></div>
+          <div class="subv-kpi"><small>Docs obligatorios</small><strong>${r.docs_obligatorios_ok ?? 0} / ${r.docs_obligatorios_total ?? 0}</strong></div>
+        </div>
+        ${Number(r.exceso_indirectos || 0) > 0
+          ? `<p class="err">Exceso en gastos indirectos: ${fmtEur(r.exceso_indirectos)}</p>`
+          : ""}
+
+        <div class="subv-subtabs">
+          <button type="button" class="${subvState.subtab === "memoria" ? "primary" : ""}" data-subtab="memoria">Memoria</button>
+          <button type="button" class="${subvState.subtab === "documentos" ? "primary" : ""}" data-subtab="documentos">Documentos</button>
+          <button type="button" class="${subvState.subtab === "imputaciones" ? "primary" : ""}" data-subtab="imputaciones">Imputaciones</button>
+          <button type="button" class="${subvState.subtab === "estado" ? "primary" : ""}" data-subtab="estado">Estado</button>
+        </div>
+
+        <div id="subvSubtabBody"></div>
+        <div id="subvMemoriaPreviewWrap" style="display:none;">
+          <div class="subv-sec-head" style="margin-top:0.8rem;">
+            <strong>Vista previa de memoria HTML</strong>
+            <div class="row" style="margin-bottom:0;">
+              <button type="button" id="btnCopiarMemoriaHtml">Copiar HTML</button>
+              <button type="button" id="btnImprimirMemoria">Imprimir / PDF</button>
+            </div>
+          </div>
+          <iframe id="subvMemoriaFrame" class="subv-preview-frame"></iframe>
+        </div>
+      `;
+
+      card.querySelector("#btnEditarSubvencion")?.addEventListener("click", () => abrirModalEditarSubvencion(sub));
+
+      card.querySelector("#btnGenerarMemoriaSubv")?.addEventListener("click", async () => {
+        await runAction(async () => {
+          const htmlOrRuta = await tauriInvoke("generar_memoria_subvencion_html", { subvencionId: sub.id });
+          if (String(htmlOrRuta).trim().startsWith("<")) {
+            await mostrarVistaPreviaMemoriaHtml("", htmlOrRuta);
+            setFieldMsg("subvEstadoMsg", "Memoria HTML generada y cargada en vista previa.", false);
+          } else {
+            await mostrarVistaPreviaMemoriaHtml(htmlOrRuta);
+            await tauriInvoke("abrir_archivo_sistema", { rutaArchivo: htmlOrRuta }).catch(() => {});
+            setFieldMsg("subvEstadoMsg", `Memoria generada: ${htmlOrRuta}`, false);
+          }
+        }, { okMsg: "Memoria HTML generada.", errMsg: "Error generando memoria", targetId: "subvEstadoMsg" });
+      });
+
+      card.querySelector("#btnCopiarMemoriaHtml")?.addEventListener("click", async () => {
+        const html = card.querySelector("#subvMemoriaFrame")?.srcdoc || "";
+        if (!html) return;
+        await navigator.clipboard?.writeText(html).catch(() => {});
+        setFieldMsg("subvEstadoMsg", "HTML de la memoria copiado al portapapeles.", false);
+      });
+
+      card.querySelector("#btnImprimirMemoria")?.addEventListener("click", imprimirFrameMemoria);
+
+      card.querySelectorAll("[data-subtab]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          subvState.subtab = btn.dataset.subtab;
+          renderDetalleSubvencion();
+        });
+      });
+
+      renderSubtabSubvencion(sub);
+    }
+
+    function renderSubtabSubvencion(sub) {
+      const body = document.getElementById("subvSubtabBody");
+      if (!body) return;
+
+      if (subvState.subtab === "memoria") {
+        body.innerHTML = subvState.secciones.map((sec) => `
+          <div class="subv-sec-card" data-clave="${escapeHtml(sec.clave_seccion)}" data-orden="${sec.orden}">
+            <div class="subv-sec-head">
+              <strong>${escapeHtml(sec.titulo)}</strong>
+              <span class="muted">${sec.contenido.length}${sec.max_caracteres ? ` / ${sec.max_caracteres}` : ""} car.</span>
+            </div>
+            <textarea class="subv-sec-txt" rows="4" style="width:100%;">${escapeHtml(sec.contenido)}</textarea>
+            <div style="text-align:right;margin-top:0.4rem;">
+              <button type="button" class="subv-guardar-sec">Guardar sección</button>
+            </div>
+          </div>
+        `).join("") || `<p class="muted">Sin secciones configuradas.</p>`;
+
+        body.querySelectorAll(".subv-sec-card").forEach((card) => {
+          card.querySelector(".subv-guardar-sec")?.addEventListener("click", async () => {
+            const claveSeccion = card.dataset.clave;
+            const orden = Number(card.dataset.orden || 0);
+            const secObj = subvState.secciones.find((x) => x.clave_seccion === claveSeccion);
+            const contenido = card.querySelector(".subv-sec-txt")?.value || "";
+            await runAction(async () => {
+              await tauriInvoke("upsert_subvencion_seccion", {
+                subvencionId: sub.id,
+                claveSeccion,
+                titulo: secObj?.titulo || claveSeccion,
+                orden,
+                contenido,
+                maxCaracteres: secObj?.max_caracteres ?? null,
+              });
+              await seleccionarSubvencion(sub.id);
+            }, { okMsg: "Sección guardada.", errMsg: "Error guardando sección", targetId: "subvEstadoMsg" });
+          });
+        });
+        return;
+      }
+
+      if (subvState.subtab === "documentos") {
+        body.innerHTML = `
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Documento</th><th>Oblig.</th><th>Estado</th><th>Caducidad</th><th>Acción</th></tr></thead>
+              <tbody>
+                ${subvState.documentos.map((d) => `
+                  <tr data-doc-id="${d.id}">
+                    <td><strong>${escapeHtml(d.nombre)}</strong><br><span class="muted">${escapeHtml(d.tipo_documento)}</span></td>
+                    <td>${d.obligatorio ? "Sí" : "No"}</td>
+                    <td>
+                      <select class="subv-doc-estado">
+                        ${["Pendiente", "En trámite", "Presentado", "Caducado"]
+                          .map((st) => `<option value="${st}" ${d.estado === st ? "selected" : ""}>${st}</option>`)
+                          .join("")}
+                      </select>
+                    </td>
+                    <td><input type="date" class="subv-doc-cad" value="${escapeHtml(d.fecha_caducidad || "")}" /></td>
+                    <td>
+                      <button type="button" class="subv-doc-save">Guardar</button>
+                      <button type="button" class="danger subv-doc-del">Borrar</button>
+                    </td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          </div>
+        `;
+        body.querySelectorAll("tr[data-doc-id]").forEach((tr) => {
+          const orig = subvState.documentos.find((x) => Number(x.id) === Number(tr.dataset.docId));
+          tr.querySelector(".subv-doc-save")?.addEventListener("click", async () => {
+            if (!orig) return;
+            const documento = {
+              ...orig,
+              estado: tr.querySelector(".subv-doc-estado")?.value || "Pendiente",
+              fecha_caducidad: tr.querySelector(".subv-doc-cad")?.value || null,
+            };
+            await runAction(async () => {
+              await tauriInvoke("upsert_subvencion_documento", { documento });
+              await seleccionarSubvencion(sub.id);
+            }, { okMsg: "Documento actualizado.", errMsg: "Error actualizando documento", targetId: "subvEstadoMsg" });
+          });
+          tr.querySelector(".subv-doc-del")?.addEventListener("click", async () => {
+            if (!orig || !confirm(`¿Eliminar documento "${orig.nombre}"?`)) return;
+            await runAction(async () => {
+              await subvBridge.removeDocumento(orig.id);
+              await seleccionarSubvencion(sub.id);
+            }, { okMsg: "Documento eliminado.", errMsg: "Error eliminando documento", targetId: "subvEstadoMsg" });
+          });
+        });
+        return;
+      }
+
+      if (subvState.subtab === "imputaciones") {
+        body.innerHTML = `
+          <form id="formSubvImputacion" class="subv-sec-card">
+            <div class="row">
+              <label style="flex:1;min-width:12rem;">Concepto * <input name="concepto" required /></label>
+              <label>Categoría
+                <select name="categoria_gasto">
+                  <option value="Directo">Directo</option>
+                  <option value="Indirecto">Indirecto</option>
+                </select>
+              </label>
+              <label>Fecha * <input name="fecha" type="date" value="${hoyIso()}" required /></label>
+            </div>
+            <div class="row" style="margin-bottom:0;">
+              <label>Total (€) <input name="importe_total" type="number" step="0.01" min="0" value="0" /></label>
+              <label>Imputado (€) <input name="importe_imputado" type="number" step="0.01" min="0" value="0" /></label>
+              <label class="inline"><input type="checkbox" name="justificado" /> Justificado</label>
+              <button type="submit" class="primary">Añadir imputación</button>
+            </div>
+          </form>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Fecha</th><th>Concepto</th><th>Categoría</th><th>Imputado</th><th>Justif.</th><th>Acción</th></tr></thead>
+              <tbody>
+                ${subvState.imputaciones.map((i) => `
+                  <tr data-imp-id="${i.id}">
+                    <td>${escapeHtml(i.fecha)}</td>
+                    <td>${escapeHtml(i.concepto)}</td>
+                    <td>${escapeHtml(i.categoria_gasto)}</td>
+                    <td>${fmtEur(i.importe_imputado)}</td>
+                    <td>${i.justificado ? `<span class="badge ok">Sí</span>` : `<span class="badge">No</span>`}</td>
+                    <td><button type="button" class="danger subv-imp-del">Borrar</button></td>
+                  </tr>
+                `).join("") || `<tr><td colspan="6">Sin imputaciones.</td></tr>`}
+              </tbody>
+            </table>
+          </div>
+        `;
+        body.querySelectorAll("tr[data-imp-id] .subv-imp-del").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            const impId = Number(btn.closest("tr")?.dataset.impId || 0);
+            if (!impId || !confirm("¿Eliminar esta imputación?")) return;
+            await runAction(async () => {
+              await subvBridge.removeImputacion(impId);
+              await seleccionarSubvencion(sub.id);
+            }, { okMsg: "Imputación eliminada.", errMsg: "Error eliminando imputación", targetId: "subvEstadoMsg" });
+          });
+        });
+        body.querySelector("#formSubvImputacion")?.addEventListener("submit", async (ev) => {
+          ev.preventDefault();
+          const fd = new FormData(ev.currentTarget);
+          const imputacion = {
+            id: 0,
+            subvencion_id: sub.id,
+            partida_id: null,
+            concepto: String(fd.get("concepto") || "").trim(),
+            categoria_gasto: String(fd.get("categoria_gasto") || "Directo"),
+            fecha: String(fd.get("fecha") || hoyIso()),
+            importe_total: Number(fd.get("importe_total") || 0),
+            importe_imputado: Number(fd.get("importe_imputado") || 0),
+            justificado: fd.get("justificado") === "on",
+            notas: null,
+          };
+          await runAction(async () => {
+            await tauriInvoke("insert_subvencion_imputacion", { imputacion });
+            await seleccionarSubvencion(sub.id);
+          }, { okMsg: "Imputación guardada.", errMsg: "Error guardando imputación", targetId: "subvEstadoMsg" });
+        });
+        return;
+      }
+
+      body.innerHTML = `
+        <form id="formSubvEstado" class="subv-sec-card">
+          <div class="row">
+            <label>Estado
+              <select name="estado">
+                ${["Borrador", "Solicitada", "Concedida", "En justificación", "Justificada", "Denegada"]
+                  .map((st) => `<option value="${st}" ${sub.estado === st ? "selected" : ""}>${st}</option>`)
+                  .join("")}
+              </select>
+            </label>
+            <label>Importe concedido (€) <input name="importe_concedido" type="number" step="0.01" min="0" value="${sub.importe_concedido ?? 0}" /></label>
+            <label style="flex:1;min-width:12rem;">Expediente ref. <input name="expediente_ref" value="${escapeHtml(sub.expediente_ref || "")}" /></label>
+            <button type="submit" class="primary">Actualizar estado</button>
+          </div>
+        </form>
+      `;
+      body.querySelector("#formSubvEstado")?.addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        const fd = new FormData(ev.currentTarget);
+        await runAction(async () => {
+          await tauriInvoke("update_subvencion_estado", {
+            id: sub.id,
+            estado: String(fd.get("estado") || sub.estado),
+            importeConcedido: Number(fd.get("importe_concedido") || 0),
+            expedienteRef: String(fd.get("expediente_ref") || "").trim() || null,
+          });
+          await cargarSubvenciones(sub.id);
+        }, { okMsg: "Estado actualizado.", errMsg: "Error actualizando estado", targetId: "subvEstadoMsg" });
+      });
+    }
+
+    async function seleccionarSubvencion(id) {
+      subvState.selectedId = id;
+      renderListaSubvenciones();
+      if (!id) return renderDetalleSubvencion();
+      const [secciones, documentos, imputaciones, resumen] = await Promise.all([
+        tauriInvoke("list_subvencion_secciones", { subvencionId: id }).catch(() => []),
+        tauriInvoke("list_subvencion_documentos", { subvencionId: id }).catch(() => []),
+        tauriInvoke("list_subvencion_imputaciones", { subvencionId: id }).catch(() => []),
+        tauriInvoke("get_resumen_subvencion", { subvencionId: id }).catch(() => null),
+      ]);
+      subvState.secciones = secciones || [];
+      subvState.documentos = documentos || [];
+      subvState.imputaciones = imputaciones || [];
+      subvState.resumen = resumen;
+      renderDetalleSubvencion();
+    }
+
+    async function cargarSubvenciones(preferId = null) {
+      subvState.items = await tauriInvoke("list_subvenciones").catch(() => []);
+      poblarFiltroEjerciciosSubv();
+      renderAlertasSubvenciones();
+      const target = preferId ?? subvState.selectedId ?? subvState.items[0]?.id ?? null;
+      subvState.selectedId = target;
+      renderListaSubvenciones();
+      if (target) await seleccionarSubvencion(target);
+      else renderDetalleSubvencion();
+    }
+
+    document.querySelector("#tablaSubvenciones tbody")?.addEventListener("click", (ev) => {
+      const tr = ev.target.closest("tr[data-subv-id]");
+      if (!tr) return;
+      seleccionarSubvencion(Number(tr.dataset.subvId));
+    });
+
+    document.getElementById("subvFiltroEjercicio")?.addEventListener("change", renderListaSubvenciones);
+    document.getElementById("subvFiltroEstado")?.addEventListener("change", renderListaSubvenciones);
+    document.getElementById("btnRefrescarSubvenciones")?.addEventListener("click", () =>
+      runAction(() => cargarSubvenciones(), { errMsg: "Error cargando subvenciones", targetId: "subvEstadoMsg" })
+    );
+
+    document.getElementById("btnNuevaSubvencion")?.addEventListener("click", () => {
+      document.getElementById("modalNuevaSubvencion")?.showModal?.();
+    });
+    document.getElementById("btnCancelarSubvencion")?.addEventListener("click", () => {
+      document.getElementById("modalNuevaSubvencion")?.close?.();
+    });
+
+    document.getElementById("formNuevaSubvencion")?.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const fd = new FormData(ev.currentTarget);
+      const limiteRaw = String(fd.get("limite_gastos_indirectos_pct") || "").trim();
+      const proyRaw = Number(fd.get("proyecto_id") || 0);
+      const subvencion = {
+        id: 0,
+        titulo: String(fd.get("titulo") || "").trim(),
+        convocatoria: String(fd.get("convocatoria") || "").trim(),
+        organo_concedente: String(fd.get("organo_concedente") || "").trim(),
+        expediente_ref: String(fd.get("expediente_ref") || "").trim() || null,
+        tipo_convocatoria: String(fd.get("tipo_convocatoria") || "Municipal"),
+        estado: "Borrador",
+        ejercicio: Number(fd.get("ejercicio") || 2026),
+        proyecto_id: proyRaw > 0 ? proyRaw : null,
+        proyecto_nombre: null,
+        importe_solicitado: Number(fd.get("importe_solicitado") || 0),
+        importe_concedido: 0,
+        aportacion_propia: Number(fd.get("aportacion_propia") || 0),
+        limite_gastos_indirectos_pct: limiteRaw === "" ? null : Number(limiteRaw),
+        fecha_solicitud: null,
+        fecha_resolucion: null,
+        fecha_fin_ejecucion: null,
+        fecha_limite_justificacion: String(fd.get("fecha_limite_justificacion") || "").trim() || null,
+        dias_aviso: Number(fd.get("dias_aviso") || 15),
+        cuenta_bancaria_ref: String(fd.get("cuenta_bancaria_ref") || "").trim() || null,
+        notas: String(fd.get("notas") || "").trim() || null,
+        creado_en: "",
+        actualizado_en: "",
+      };
+      await runAction(async () => {
+        const creada = await tauriInvoke("insert_subvencion", { subvencion });
+        document.getElementById("modalNuevaSubvencion")?.close?.();
+        ev.currentTarget.reset();
+        await cargarSubvenciones(creada.id);
+      }, { okMsg: "Subvención creada.", errMsg: "Error creando subvención", targetId: "subvEstadoMsg" });
+    });
+
     // Activos + Préstamos
     async function cargarActivos() {
       const activos = await tauriInvoke("list_activos");
@@ -1344,7 +2148,7 @@
               <td>${a.id}</td>
               <td>${escapeHtml(a.nombre)}</td>
               <td>${escapeHtml(a.tipo)}</td>
-              <td>${Number(a.valor_compra || 0).toFixed(2)} €</td>
+              <td>${fmtEur(a.valor_compra)}</td>
               <td>${escapeHtml(a.estado)}</td>
             </tr>
           `).join("")
@@ -1936,7 +2740,9 @@
       const formato = document.getElementById("informeFormato").value;
       const rutaSalida = document.getElementById("informeRuta").value.trim() || null;
       await runAction(async () => {
-        const res = await tauriInvoke("generar_informe", { tipo, formato, rutaSalida });
+        const res = tipo === "subvenciones"
+          ? await subvBridge.generarInforme(formato, rutaSalida)
+          : await tauriInvoke("generar_informe", { tipo, formato, rutaSalida });
         await cargarInformesEmitidos();
         seleccionarInforme(res);
       }, { okMsg: "Informe generado.", errMsg: "Error generando informe", targetId: "informeEstado" });
@@ -2022,7 +2828,7 @@
         await tauriInvoke("restaurar_backup", { rutaOrigen });
         await Promise.all([
           cargarConfiguracion(), cargarSocios(), cargarCuotasPendientes(), cargarContabilidad(),
-          cargarCierresEjercicio(), cargarBancos(), cargarProyectos(), cargarActivos(),
+          cargarCierresEjercicio(), cargarBancos(), cargarProyectos(), cargarSubvenciones(), cargarActivos(),
           cargarPrestamos(), cargarActividades(), cargarMonitores(), cargarTramites(),
           cargarInstancias(), cargarActas(), cargarComunicados(), cargarInformesEmitidos(),
           cargarBackups(),
@@ -2082,7 +2888,7 @@
       actualizarLimiteInstancia();
       Promise.allSettled([
         cargarConfiguracion(), cargarSocios(), cargarCuotasPendientes(), cargarContabilidad(),
-        cargarCierresEjercicio(), cargarBancos(), cargarProyectos(), cargarActivos(),
+        cargarCierresEjercicio(), cargarBancos(), cargarProyectos(), cargarSubvenciones(), cargarActivos(),
         cargarPrestamos(), cargarActividades(), cargarMonitores(), cargarTramites(),
         cargarInstancias(), cargarActas(), cargarComunicados(), cargarInformesEmitidos(),
         cargarBackups(),

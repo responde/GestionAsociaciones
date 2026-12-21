@@ -11,11 +11,41 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
+use tauri::Manager;
 use tauri::State;
 use zip::write::SimpleFileOptions;
 use zip::ZipWriter;
 
 pub struct DbState(pub Mutex<Database>);
+
+const SUBVENCIONES_BRIDGE_JS: &str = r#"
+(() => {
+  const invokeCmd = (cmd, args) => {
+    const invoke =
+      window.__TAURI__?.core?.invoke ??
+      window.__TAURI_INTERNALS__?.invoke;
+    if (!invoke) {
+      return Promise.reject("Tauri invoke no disponible en este contexto");
+    }
+    return invoke(cmd, args);
+  };
+
+  window.subvencionesBridge = {
+    update: (subvencion) => invokeCmd("update_subvencion", { subvencion }),
+    remove: (subvencionId) => invokeCmd("delete_subvencion", { subvencionId }),
+    removeDocumento: (documentoId) =>
+      invokeCmd("delete_subvencion_documento", { documentoId }),
+    removeImputacion: (imputacionId) =>
+      invokeCmd("delete_subvencion_imputacion", { imputacionId }),
+    generarInforme: (formato = "html", rutaSalida = null) =>
+      invokeCmd("generar_informe", {
+        tipo: "subvenciones",
+        formato,
+        rutaSalida,
+      }),
+  };
+})();
+"#;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InformeGenerado {
@@ -195,20 +225,18 @@ fn generar_cuotas_mensuales(
         }
         let multiplicador = match s.periodicidad_cuota {
             2 => {
-                // Semestral: enero (1) y julio (7)
                 if mes != 1 && mes != 7 {
                     continue;
                 }
                 1.0
             }
             3 => {
-                // Anual: solo enero (1)
                 if mes != 1 {
                     continue;
                 }
                 1.0
             }
-            _ => 1.0, // Mensual
+            _ => 1.0,
         };
 
         let existe = cuotas_existentes
@@ -239,6 +267,7 @@ fn generar_cuotas_mensuales(
     }
     Ok(creadas)
 }
+
 #[tauri::command]
 fn list_cierres_ejercicio(state: State<'_, DbState>) -> Result<Vec<CierreEjercicio>, String> {
     let db = lock_db(&state)?;
@@ -579,6 +608,161 @@ fn generar_tramite_municipal(
 }
 
 // ============================================================================
+// v0.6.0: Gestión de Subvenciones y Redacción de Memorias
+// ============================================================================
+
+#[tauri::command]
+fn list_subvenciones(state: State<'_, DbState>) -> Result<Vec<Subvencion>, String> {
+    let db = lock_db(&state)?;
+    db.list_subvenciones()
+        .map_err(|e| format!("Error listando subvenciones: {}", e))
+}
+
+#[tauri::command]
+fn insert_subvencion(
+    state: State<'_, DbState>,
+    subvencion: Subvencion,
+) -> Result<Subvencion, String> {
+    let db = lock_db(&state)?;
+    db.insert_subvencion(&subvencion)
+}
+
+#[tauri::command]
+fn update_subvencion(
+    state: State<'_, DbState>,
+    subvencion: Subvencion,
+) -> Result<(), String> {
+    let db = lock_db(&state)?;
+    db.update_subvencion(&subvencion)
+}
+
+#[tauri::command]
+fn delete_subvencion(
+    state: State<'_, DbState>,
+    subvencion_id: i64,
+) -> Result<(), String> {
+    let db = lock_db(&state)?;
+    db.delete_subvencion(subvencion_id)
+}
+
+#[tauri::command]
+fn update_subvencion_estado(
+    state: State<'_, DbState>,
+    id: i64,
+    estado: String,
+    importe_concedido: Option<f64>,
+    expediente_ref: Option<String>,
+) -> Result<(), String> {
+    let db = lock_db(&state)?;
+    db.update_subvencion_estado(id, &estado, importe_concedido, expediente_ref)
+}
+
+#[tauri::command]
+fn list_subvencion_secciones(
+    state: State<'_, DbState>,
+    subvencion_id: i64,
+) -> Result<Vec<SubvencionSeccion>, String> {
+    let db = lock_db(&state)?;
+    db.list_subvencion_secciones(subvencion_id)
+        .map_err(|e| format!("Error cargando secciones de subvención: {}", e))
+}
+
+#[tauri::command]
+fn upsert_subvencion_seccion(
+    state: State<'_, DbState>,
+    subvencion_id: i64,
+    clave_seccion: String,
+    titulo: String,
+    orden: i32,
+    contenido: String,
+    max_caracteres: Option<i32>,
+) -> Result<(), String> {
+    let db = lock_db(&state)?;
+    db.upsert_subvencion_seccion(
+        subvencion_id,
+        &clave_seccion,
+        &titulo,
+        orden,
+        &contenido,
+        max_caracteres,
+    )
+}
+
+#[tauri::command]
+fn list_subvencion_documentos(
+    state: State<'_, DbState>,
+    subvencion_id: i64,
+) -> Result<Vec<SubvencionDocumento>, String> {
+    let db = lock_db(&state)?;
+    db.list_subvencion_documentos(subvencion_id)
+        .map_err(|e| format!("Error cargando documentos de subvención: {}", e))
+}
+
+#[tauri::command]
+fn upsert_subvencion_documento(
+    state: State<'_, DbState>,
+    documento: SubvencionDocumento,
+) -> Result<(), String> {
+    let db = lock_db(&state)?;
+    db.upsert_subvencion_documento(&documento)
+}
+
+#[tauri::command]
+fn delete_subvencion_documento(
+    state: State<'_, DbState>,
+    documento_id: i64,
+) -> Result<(), String> {
+    let db = lock_db(&state)?;
+    db.delete_subvencion_documento(documento_id)
+}
+
+#[tauri::command]
+fn list_subvencion_imputaciones(
+    state: State<'_, DbState>,
+    subvencion_id: i64,
+) -> Result<Vec<SubvencionImputacion>, String> {
+    let db = lock_db(&state)?;
+    db.list_subvencion_imputaciones(subvencion_id)
+        .map_err(|e| format!("Error cargando imputaciones de subvención: {}", e))
+}
+
+#[tauri::command]
+fn insert_subvencion_imputacion(
+    state: State<'_, DbState>,
+    imputacion: SubvencionImputacion,
+) -> Result<(), String> {
+    let db = lock_db(&state)?;
+    db.insert_subvencion_imputacion(&imputacion)
+}
+
+#[tauri::command]
+fn delete_subvencion_imputacion(
+    state: State<'_, DbState>,
+    imputacion_id: i64,
+) -> Result<(), String> {
+    let db = lock_db(&state)?;
+    db.delete_subvencion_imputacion(imputacion_id)
+}
+
+#[tauri::command]
+fn get_resumen_subvencion(
+    state: State<'_, DbState>,
+    subvencion_id: i64,
+) -> Result<ResumenSubvencion, String> {
+    let db = lock_db(&state)?;
+    db.get_resumen_subvencion(subvencion_id)
+}
+
+#[tauri::command]
+fn generar_memoria_subvencion_html(
+    state: State<'_, DbState>,
+    subvencion_id: i64,
+) -> Result<String, String> {
+    let db = lock_db(&state)?;
+    db.generar_memoria_subvencion_html(subvencion_id)
+}
+
+// ============================================================================
 // Informes (generar, listar, leer, eliminar)
 // ============================================================================
 
@@ -778,6 +962,64 @@ fn generar_informe(
                     ));
                 }
                 out
+            }
+            "subvenciones" => {
+                let subs = db
+                    .list_subvenciones()
+                    .map_err(|e| format!("Error leyendo subvenciones: {}", e))?;
+                if ext == "csv" {
+                    let mut out = String::from(
+                        "id;ejercicio;titulo;organo_concedente;estado;solicitado;concedido;limite_justificacion\n",
+                    );
+                    for s in subs {
+                        out.push_str(&format!(
+                            "{};{};{};{};{};{:.2};{:.2};{}\n",
+                            s.id,
+                            s.ejercicio,
+                            s.titulo.replace(';', ","),
+                            s.organo_concedente.replace(';', ","),
+                            s.estado.replace(';', ","),
+                            s.importe_solicitado,
+                            s.importe_concedido,
+                            s.fecha_limite_justificacion.unwrap_or_default()
+                        ));
+                    }
+                    out
+                } else if ext == "html" {
+                    let mut rows = String::new();
+                    for s in subs {
+                        rows.push_str(&format!(
+                            "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{:.2} €</td><td>{:.2} €</td><td>{}</td></tr>",
+                            s.id,
+                            s.ejercicio,
+                            escape_html(&s.titulo),
+                            escape_html(&s.estado),
+                            s.importe_solicitado,
+                            s.importe_concedido,
+                            escape_html(s.fecha_limite_justificacion.as_deref().unwrap_or("-"))
+                        ));
+                    }
+                    format!(
+                        "<!doctype html><html lang=\"es\"><meta charset=\"utf-8\"><body><h1>Subvenciones — {}</h1><table border=\"1\" cellpadding=\"6\"><tr><th>ID</th><th>Ej.</th><th>Título</th><th>Estado</th><th>Solicitado</th><th>Concedido</th><th>Límite</th></tr>{}</table></body></html>",
+                        escape_html(&cfg.nombre_asociacion),
+                        rows
+                    )
+                } else {
+                    let mut out = format!("RESUMEN DE SUBVENCIONES — {}\n\n", cfg.nombre_asociacion);
+                    for s in subs {
+                        out.push_str(&format!(
+                            "#{} [{}] {} ({}) | Solicitado: {:.2} € | Concedido: {:.2} € | Límite: {}\n",
+                            s.id,
+                            s.ejercicio,
+                            s.titulo,
+                            s.estado,
+                            s.importe_solicitado,
+                            s.importe_concedido,
+                            s.fecha_limite_justificacion.as_deref().unwrap_or("-")
+                        ));
+                    }
+                    out
+                }
             }
             _ => {
                 let socios = db
@@ -1004,6 +1246,13 @@ pub fn run() {
     let db = Database::new().expect("No se pudo inicializar la base de datos SQLite");
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            if let Some(win) = app.get_webview_window("main") {
+                let _ = win.eval(SUBVENCIONES_BRIDGE_JS);
+            }
+            Ok(())
+        })
         .manage(DbState(Mutex::new(db)))
         .invoke_handler(tauri::generate_handler![
             get_configuracion,
@@ -1015,6 +1264,9 @@ pub fn run() {
             list_cuotas_pendientes,
             list_cuotas,
             generar_cuotas_mensuales,
+            list_cierres_ejercicio,
+            cerrar_ejercicio,
+            reabrir_ejercicio,
             pagar_cuota,
             generar_recibo_cuota,
             get_balance,
@@ -1047,6 +1299,21 @@ pub fn run() {
             asignar_monitor_actividad,
             list_tramites_municipales,
             generar_tramite_municipal,
+            list_subvenciones,
+            insert_subvencion,
+            update_subvencion,
+            delete_subvencion,
+            update_subvencion_estado,
+            list_subvencion_secciones,
+            upsert_subvencion_seccion,
+            list_subvencion_documentos,
+            upsert_subvencion_documento,
+            delete_subvencion_documento,
+            list_subvencion_imputaciones,
+            insert_subvencion_imputacion,
+            delete_subvencion_imputacion,
+            get_resumen_subvencion,
+            generar_memoria_subvencion_html,
             abrir_archivo_sistema,
             abrir_ruta,
             generar_informe,
