@@ -1135,7 +1135,8 @@
 
       form.onsubmit = async (ev) => {
         ev.preventDefault();
-        const fd = new FormData(form);
+        const formEl = ev.currentTarget instanceof HTMLFormElement ? ev.currentTarget : form;
+        const fd = new FormData(formEl);
         const limRaw = String(fd.get("limite_gastos_indirectos_pct") || "").trim();
         const actualizada = {
           ...sub,
@@ -1356,6 +1357,9 @@
 
     document.getElementById("formSocio")?.addEventListener("submit", async (ev) => {
       ev.preventDefault();
+      const formEl = ev.currentTarget instanceof HTMLFormElement
+        ? ev.currentTarget
+        : document.getElementById("formSocio");
       const editId = Number(document.getElementById("socioEditId").value || 0);
       const socio = {
         id: editId,
@@ -1378,6 +1382,7 @@
       await runAction(async () => {
         if (editId > 0) await tauriInvoke("update_socio", { socio });
         else await tauriInvoke("insert_socio", { socio });
+        formEl?.reset?.();
         resetFormSocio();
         await Promise.all([cargarSocios(), cargarCuotasPendientes()]);
       }, { okMsg: editId > 0 ? "Socio actualizado." : "Socio creado.", errMsg: "Error guardando socio", targetId: "socioEstadoMsg" });
@@ -1552,6 +1557,9 @@
 
     document.getElementById("formPartida")?.addEventListener("submit", async (ev) => {
       ev.preventDefault();
+      const formEl = ev.currentTarget instanceof HTMLFormElement
+        ? ev.currentTarget
+        : document.getElementById("formPartida");
       const proyVal = Number(document.getElementById("partidaProyecto")?.value || 0);
       const partida = {
         id: 0,
@@ -1565,7 +1573,7 @@
       };
       await runAction(async () => {
         await tauriInvoke("insert_partida", { partida });
-        ev.target.reset();
+        formEl?.reset?.();
         document.getElementById("partidaFecha").value = hoyIso();
         await Promise.all([cargarContabilidad(), cargarProyectos()]);
       }, { okMsg: "Partida guardada.", errMsg: "Error guardando partida" });
@@ -1707,6 +1715,9 @@
 
     document.getElementById("formProyecto")?.addEventListener("submit", async (ev) => {
       ev.preventDefault();
+      const formEl = ev.currentTarget instanceof HTMLFormElement
+        ? ev.currentTarget
+        : document.getElementById("formProyecto");
       const proyecto = {
         id: 0,
         nombre: document.getElementById("proyNombre").value.trim(),
@@ -1718,7 +1729,7 @@
       };
       await runAction(async () => {
         await tauriInvoke("insert_proyecto", { proyecto });
-        ev.target.reset();
+        formEl?.reset?.();
         document.getElementById("proyInicio").value = hoyIso();
         await cargarProyectos();
       }, { okMsg: "Proyecto creado.", errMsg: "Error creando proyecto" });
@@ -1999,7 +2010,11 @@
         });
         body.querySelector("#formSubvImputacion")?.addEventListener("submit", async (ev) => {
           ev.preventDefault();
-          const fd = new FormData(ev.currentTarget);
+          const formEl = ev.currentTarget instanceof HTMLFormElement
+            ? ev.currentTarget
+            : document.getElementById("formSubvImputacion");
+          if (!formEl) return;
+          const fd = new FormData(formEl);
           const imputacion = {
             id: 0,
             subvencion_id: sub.id,
@@ -2014,6 +2029,7 @@
           };
           await runAction(async () => {
             await tauriInvoke("insert_subvencion_imputacion", { imputacion });
+            formEl.reset();
             await seleccionarSubvencion(sub.id);
           }, { okMsg: "Imputación guardada.", errMsg: "Error guardando imputación", targetId: "subvEstadoMsg" });
         });
@@ -2038,7 +2054,11 @@
       `;
       body.querySelector("#formSubvEstado")?.addEventListener("submit", async (ev) => {
         ev.preventDefault();
-        const fd = new FormData(ev.currentTarget);
+        const formEl = ev.currentTarget instanceof HTMLFormElement
+          ? ev.currentTarget
+          : document.getElementById("formSubvEstado");
+        if (!formEl) return;
+        const fd = new FormData(formEl);
         await runAction(async () => {
           await tauriInvoke("update_subvencion_estado", {
             id: sub.id,
@@ -2100,7 +2120,12 @@
 
     document.getElementById("formNuevaSubvencion")?.addEventListener("submit", async (ev) => {
       ev.preventDefault();
-      const fd = new FormData(ev.currentTarget);
+      const formEl = ev.currentTarget instanceof HTMLFormElement
+        ? ev.currentTarget
+        : document.getElementById("formNuevaSubvencion");
+      if (!formEl) return;
+
+      const fd = new FormData(formEl);
       const limiteRaw = String(fd.get("limite_gastos_indirectos_pct") || "").trim();
       const proyRaw = Number(fd.get("proyecto_id") || 0);
       const subvencion = {
@@ -2131,7 +2156,7 @@
       await runAction(async () => {
         const creada = await tauriInvoke("insert_subvencion", { subvencion });
         document.getElementById("modalNuevaSubvencion")?.close?.();
-        ev.currentTarget.reset();
+        formEl.reset();
         await cargarSubvenciones(creada.id);
       }, { okMsg: "Subvención creada.", errMsg: "Error creando subvención", targetId: "subvEstadoMsg" });
     });
@@ -2192,6 +2217,9 @@
 
     document.getElementById("formPrestamo")?.addEventListener("submit", async (ev) => {
       ev.preventDefault();
+      const formEl = ev.currentTarget instanceof HTMLFormElement
+        ? ev.currentTarget
+        : document.getElementById("formPrestamo");
       const activoId = Number(document.getElementById("prestamoActivoId").value || 0);
       const act = activosCache.find((a) => Number(a.id) === activoId);
       const socioVal = Number(document.getElementById("prestamoSocioId").value || 0);
@@ -2208,7 +2236,7 @@
       };
       await runAction(async () => {
         await tauriInvoke("insert_prestamo", { prestamo });
-        ev.target.reset();
+        formEl?.reset?.();
         document.getElementById("prestamoFecha").value = hoyIso();
         await cargarPrestamos();
       }, { okMsg: "Préstamo registrado.", errMsg: "Error registrando préstamo", targetId: "prestamoEstado" });
@@ -2226,6 +2254,9 @@
 
     document.getElementById("formActivo")?.addEventListener("submit", async (ev) => {
       ev.preventDefault();
+      const formEl = ev.currentTarget instanceof HTMLFormElement
+        ? ev.currentTarget
+        : document.getElementById("formActivo");
       const activo = {
         id: 0,
         nombre: document.getElementById("activoNombre").value.trim(),
@@ -2237,7 +2268,7 @@
       };
       await runAction(async () => {
         await tauriInvoke("insert_activo", { activo });
-        ev.target.reset();
+        formEl?.reset?.();
         document.getElementById("activoFecha").value = hoyIso();
         await cargarActivos();
       }, { okMsg: "Activo guardado.", errMsg: "Error guardando activo" });
@@ -2349,6 +2380,9 @@
 
     document.getElementById("formActividad")?.addEventListener("submit", async (ev) => {
       ev.preventDefault();
+      const formEl = ev.currentTarget instanceof HTMLFormElement
+        ? ev.currentTarget
+        : document.getElementById("formActividad");
       const proyId = Number(document.getElementById("partidaProyecto")?.value || 0) || null;
       const actividad = {
         id: 0,
@@ -2369,7 +2403,7 @@
       };
       await runAction(async () => {
         await tauriInvoke("insert_actividad", { actividad });
-        ev.target.reset();
+        formEl?.reset?.();
         document.getElementById("actInicio").value = hoyIso();
         document.getElementById("actFin").value = hoyIso();
         await cargarActividades();
@@ -2378,6 +2412,9 @@
 
     document.getElementById("formMonitor")?.addEventListener("submit", async (ev) => {
       ev.preventDefault();
+      const formEl = ev.currentTarget instanceof HTMLFormElement
+        ? ev.currentTarget
+        : document.getElementById("formMonitor");
       const monitor = {
         id: 0,
         nombre: document.getElementById("monNombre").value.trim(),
@@ -2393,7 +2430,7 @@
       };
       await runAction(async () => {
         await tauriInvoke("insert_monitor", { monitor });
-        ev.target.reset();
+        formEl?.reset?.();
         document.getElementById("monSeguroOk").checked = true;
         await cargarMonitores();
       }, { okMsg: "Monitor guardado.", errMsg: "Error guardando monitor", targetId: "tramiteEstado" });
@@ -2549,6 +2586,9 @@
 
     document.getElementById("formInstancia")?.addEventListener("submit", async (ev) => {
       ev.preventDefault();
+      const formEl = ev.currentTarget instanceof HTMLFormElement
+        ? ev.currentTarget
+        : document.getElementById("formInstancia");
       const fechaEnvio = document.getElementById("instFecha").value || hoyIso();
       const esTransparencia = Boolean(document.getElementById("instTransparencia")?.checked);
       const plazoDias = Number(document.getElementById("instPlazoDias")?.value || 30);
@@ -2578,7 +2618,7 @@
       if (instFile) instancia.pdf_nombre = instFile.name;
       await runAction(async () => {
         await tauriInvoke("insert_instancia", { instancia, pdfBase64 });
-        ev.target.reset();
+        formEl?.reset?.();
         document.getElementById("instFecha").value = hoyIso();
         document.getElementById("instPlazoDias").value = "30";
         document.getElementById("instDiasAviso").value = "5";
@@ -2630,6 +2670,9 @@
 
     document.getElementById("formActa")?.addEventListener("submit", async (ev) => {
       ev.preventDefault();
+      const formEl = ev.currentTarget instanceof HTMLFormElement
+        ? ev.currentTarget
+        : document.getElementById("formActa");
       const file = document.getElementById("actaPdfFile")?.files?.[0] || null;
       const pdfBase64 = file ? await fileToBase64(file) : null;
       const acta = {
@@ -2645,7 +2688,7 @@
       };
       await runAction(async () => {
         await tauriInvoke("insert_acta", { acta, pdfBase64 });
-        ev.target.reset();
+        formEl?.reset?.();
         document.getElementById("actaFecha").value = hoyIso();
         document.getElementById("actaPdfNombrePreview").textContent = "Sin PDF adjunto";
         await cargarActas();
@@ -2669,6 +2712,9 @@
 
     document.getElementById("formComunicado")?.addEventListener("submit", async (ev) => {
       ev.preventDefault();
+      const formEl = ev.currentTarget instanceof HTMLFormElement
+        ? ev.currentTarget
+        : document.getElementById("formComunicado");
       const item = {
         id: 0,
         asunto: document.getElementById("comAsunto").value.trim(),
@@ -2680,7 +2726,7 @@
       };
       await runAction(async () => {
         await tauriInvoke("insert_comunicado", { comunicado: item });
-        ev.target.reset();
+        formEl?.reset?.();
         document.getElementById("comFecha").value = hoyIso();
         await cargarComunicados();
       }, { okMsg: "Comunicado guardado.", errMsg: "Error guardando comunicado", targetId: "actaEstado" });

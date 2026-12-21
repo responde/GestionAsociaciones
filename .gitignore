@@ -28,3 +28,7 @@ Thumbs.db
 
 src-tauri/informes/
 src-tauri/~$*
+
+# Archivos generados en tiempo de ejecución por Tauri
+src-tauri/memorias_subvenciones/
+src-tauri/recibos/
