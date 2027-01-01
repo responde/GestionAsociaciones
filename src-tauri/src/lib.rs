@@ -118,9 +118,23 @@ fn decode_base64_archivo(b64: &str) -> Result<Vec<u8>, String> {
         .map_err(|e| format!("Error decodificando archivo base64: {}", e))
 }
 
+/// Caracteres que no pueden aparecer en una ruta que se vaya a pasar al visor del
+/// sistema: en Windows la orden se interpreta con `cmd`, y una comilla o un salto
+/// de línea en el nombre del fichero cambiaría lo que se ejecuta.
+fn ruta_apta_para_abrir(ruta: &Path) -> bool {
+    let texto = ruta.to_string_lossy();
+    !texto.trim().is_empty() && !texto.contains('"') && !texto.chars().any(|c| c.is_control())
+}
+
 fn abrir_en_sistema(ruta: &Path) -> Result<(), String> {
     if !ruta.exists() {
         return Err(format!("El archivo no existe: {}", ruta.display()));
+    }
+    if !ruta_apta_para_abrir(ruta) {
+        return Err(format!(
+            "La ruta contiene caracteres que no se pueden abrir: {}",
+            ruta.display()
+        ));
     }
 
     #[cfg(target_os = "windows")]
@@ -138,22 +152,6 @@ fn abrir_en_sistema(ruta: &Path) -> Result<(), String> {
         Ok(s) if s.success() => Ok(()),
         Ok(s) => Err(format!("El visor del sistema devolvió estado {}", s)),
         Err(e) => Err(format!("No se pudo lanzar el visor del sistema: {}", e)),
-    }
-}
-
-fn estado_socio_str(estado: &SocioEstado) -> &'static str {
-    match estado {
-        SocioEstado::Activo => "Activo",
-        SocioEstado::Inactivo => "Inactivo",
-        SocioEstado::Suspension => "Suspension",
-    }
-}
-
-fn estado_cuota_str(estado: &EstadoCuota) -> &'static str {
-    match estado {
-        EstadoCuota::Pendiente => "Pendiente",
-        EstadoCuota::Pagada => "Pagada",
-        EstadoCuota::Atrasada => "Atrasada",
     }
 }
 
@@ -795,7 +793,7 @@ fn generar_informe(
                             campo_csv(&s.apellidos),
                             campo_csv(&s.nombre),
                             campo_csv(&s.dni),
-                            campo_csv(estado_socio_str(&s.estado)),
+                            campo_csv(texto_estado_socio(&s.estado)),
                             s.cuota_mensual,
                             campo_csv(s.rgpd_consentimiento_fecha.as_deref().unwrap_or("")),
                             campo_csv(s.rgpd_version.as_deref().unwrap_or("")),
@@ -811,7 +809,7 @@ fn generar_informe(
                             s.apellidos,
                             s.nombre,
                             s.dni,
-                            estado_socio_str(&s.estado),
+                            texto_estado_socio(&s.estado),
                             s.cuota_mensual
                         ));
                     }
@@ -824,7 +822,7 @@ fn generar_informe(
                             s.id,
                             escape_html(&format!("{}, {}", s.apellidos, s.nombre)),
                             escape_html(&s.dni),
-                            estado_socio_str(&s.estado),
+                            texto_estado_socio(&s.estado),
                             s.cuota_mensual
                         ));
                     }
@@ -851,7 +849,7 @@ fn generar_informe(
                             c.mes,
                             c.año,
                             c.importe,
-                            campo_csv(estado_cuota_str(&c.estado)),
+                            campo_csv(texto_estado_cuota(&c.estado)),
                             campo_csv(c.numero_recibo.as_deref().unwrap_or(""))
                         ));
                     }
@@ -866,7 +864,7 @@ fn generar_informe(
                             c.mes,
                             c.año,
                             c.importe,
-                            estado_cuota_str(&c.estado)
+                            texto_estado_cuota(&c.estado)
                         ));
                     }
                     out
@@ -1484,5 +1482,24 @@ pub fn run() {
             eprintln!("[gestión de asociación] No se pudo iniciar la aplicación: {e}");
             std::process::exit(1);
         }
+    }
+}
+
+// ============================================================================
+// Pruebas
+// ============================================================================
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn las_rutas_raras_no_se_pasan_al_visor_del_sistema() {
+        assert!(ruta_apta_para_abrir(Path::new("/datos/acta 1.pdf")));
+        assert!(ruta_apta_para_abrir(Path::new("C:\\datos\\acta ñ.pdf")));
+        // Una comilla cambiaría la orden que ejecuta `cmd` en Windows.
+        assert!(!ruta_apta_para_abrir(Path::new("/datos/acta\".pdf")));
+        assert!(!ruta_apta_para_abrir(Path::new("/datos/acta\n.pdf")));
+        assert!(!ruta_apta_para_abrir(Path::new("   ")));
     }
 }

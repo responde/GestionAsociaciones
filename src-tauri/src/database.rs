@@ -2164,7 +2164,7 @@ impl Database {
 
     pub fn insert_socio(&self, socio: &Socio) -> Result<(), rusqlite::Error> {
         let periodicidad = socio.periodicidad_cuota_normalizada();
-        let estado_str = estado_socio_sql(&socio.estado);
+        let estado_str = texto_estado_socio(&socio.estado);
         self.en_transaccion(|| {
         self.conn.execute(
             "INSERT INTO socios (
@@ -2248,7 +2248,7 @@ impl Database {
         }
 
         let periodicidad = socio.periodicidad_cuota_normalizada();
-        let estado_str = estado_socio_sql(&socio.estado);
+        let estado_str = texto_estado_socio(&socio.estado);
 
         let estado_anterior: String = self
             .conn
@@ -2348,7 +2348,7 @@ impl Database {
                 cuota.mes,
                 cuota.año,
                 cuota.fecha_pago,
-                estado_cuota_sql(&cuota.estado),
+                texto_estado_cuota(&cuota.estado),
                 cuota.referencia_bancaria,
                 forma_pago_sql(&cuota.forma_pago),
                 cuota.numero_recibo,

@@ -29,8 +29,8 @@ pub fn campo_csv(valor: &str) -> String {
     format!("\"{}\"", valor.replace('"', "\"\""))
 }
 
-/// Estado de la cuota tal y como se guarda en la base de datos.
-pub fn estado_cuota_sql(estado: &EstadoCuota) -> &'static str {
+/// Estado de la cuota tal y como se guarda en la base de datos y se muestra.
+pub fn texto_estado_cuota(estado: &EstadoCuota) -> &'static str {
     match estado {
         EstadoCuota::Pendiente => "Pendiente",
         EstadoCuota::Pagada => "Pagada",
@@ -38,8 +38,8 @@ pub fn estado_cuota_sql(estado: &EstadoCuota) -> &'static str {
     }
 }
 
-/// Estado del socio tal y como se guarda en la base de datos.
-pub fn estado_socio_sql(estado: &SocioEstado) -> &'static str {
+/// Estado del socio tal y como se guarda en la base de datos y se muestra.
+pub fn texto_estado_socio(estado: &SocioEstado) -> &'static str {
     match estado {
         SocioEstado::Activo => "Activo",
         SocioEstado::Inactivo => "Inactivo",
