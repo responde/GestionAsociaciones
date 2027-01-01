@@ -890,20 +890,20 @@
           <p id="datosUbicacion" class="muted"></p>
           <div class="row">
             <label style="flex:1;min-width:16rem;">
-              Carpeta de backups
-              <input id="carpetaBackups" placeholder="(Por defecto: carpeta backups de la app)" />
+              Carpeta de copias de seguridad
+              <input id="carpetaBackups" placeholder="(Por defecto: la carpeta backups del programa)" />
             </label>
-            <button type="button" id="btnRefrescarBackups">Listar backups</button>
+            <button type="button" id="btnRefrescarBackups">Listar copias</button>
           </div>
           <div class="row">
             <label style="flex:1;min-width:16rem;">
-              Ruta backup seleccionada (.db o .zip)
-              <input id="rutaBackup" placeholder="backup_asociacion.db" />
+              Copia (.db o .zip), para crear o restaurar
+              <input id="rutaBackup" placeholder="Si la dejas vacía se crea con el nombre y la fecha de hoy" />
             </label>
-            <button type="button" id="btnCrearBackupDb">Backup DB (VACUUM INTO)</button>
-            <button type="button" class="primary" id="btnCrearBackupZip">Backup ZIP (DB + Actas)</button>
-            <button type="button" id="btnRestaurarBackup">Restaurar</button>
-            <button type="button" id="btnDesfragmentar">Desfragmentar DB</button>
+            <button type="button" id="btnCrearBackupDb">Copia de la base de datos</button>
+            <button type="button" class="primary" id="btnCrearBackupZip">Copia completa (.zip)</button>
+            <button type="button" id="btnRestaurarBackup">Restaurar copia</button>
+            <button type="button" id="btnDesfragmentar">Compactar base de datos</button>
           </div>
           <p id="backupEstado" class="muted"></p>
           <div class="table-wrap">
@@ -2861,6 +2861,16 @@
       return `${(b / (1024 * 1024)).toFixed(2)} MB`;
     }
 
+    // Nombre de copia por defecto: asociacion-AAAAMMDD-HHMMSS.(db|zip)
+    function nombreCopiaPorDefecto(ext) {
+      const ahora = new Date();
+      const dos = (n) => String(n).padStart(2, "0");
+      const fecha =
+        `${ahora.getFullYear()}${dos(ahora.getMonth() + 1)}${dos(ahora.getDate())}` +
+        `-${dos(ahora.getHours())}${dos(ahora.getMinutes())}${dos(ahora.getSeconds())}`;
+      return `asociacion-${fecha}.${ext}`;
+    }
+
     async function cargarBackups() {
       const carpeta = document.getElementById("carpetaBackups")?.value.trim() || null;
       const items = await tauriInvoke("listar_backups", { carpeta });
@@ -2887,7 +2897,7 @@
               </tr>
             `;
           }).join("")
-        : `<tr><td colspan="6">No hay backups (.db o .zip) en la carpeta.</td></tr>`;
+        : `<tr><td colspan="6">No hay copias de seguridad (.db o .zip) en la carpeta.</td></tr>`;
     }
 
     document.querySelector("#tablaBackups tbody")?.addEventListener("click", async (ev) => {
@@ -2902,7 +2912,7 @@
         await runAction(async () => {
           await tauriInvoke("eliminar_backup", { rutaArchivo: rutaOrigen });
           await cargarBackups();
-        }, { okMsg: "Backup eliminado.", errMsg: "Error eliminando backup", targetId: "backupEstado" });
+        }, { okMsg: "Copia eliminada.", errMsg: "Error borrando la copia", targetId: "backupEstado" });
       }
     });
 
@@ -2917,16 +2927,17 @@
           cargarInstancias(), cargarActas(), cargarComunicados(), cargarInformesEmitidos(),
           cargarBackups(),
         ]);
-      }, { okMsg: "Base de datos restaurada.", errMsg: "Error restaurando backup", targetId: "backupEstado" });
+      }, { okMsg: "Copia restaurada.", errMsg: "Error restaurando la copia", targetId: "backupEstado" });
     }
 
     document.getElementById("btnRefrescarBackups")?.addEventListener("click", () =>
-      runAction(cargarBackups, { errMsg: "Error listando backups", targetId: "backupEstado" })
+      runAction(cargarBackups, { errMsg: "Error listando las copias", targetId: "backupEstado" })
     );
 
     document.getElementById("btnCrearBackupDb")?.addEventListener("click", async () => {
-      const rutaDestino = document.getElementById("rutaBackup").value.trim();
-      if (!rutaDestino) return;
+      const campo = document.getElementById("rutaBackup");
+      const rutaDestino = campo.value.trim() || nombreCopiaPorDefecto("db");
+      campo.value = rutaDestino;
       try {
         const creado = await runAction(
           async () => {
@@ -2934,17 +2945,18 @@
             await cargarBackups();
             return ruta;
           },
-          { errMsg: "Error creando backup DB", targetId: "backupEstado" }
+          { errMsg: "Error creando la copia de la base de datos", targetId: "backupEstado" }
         );
-        setFieldMsg("backupEstado", `Backup creado en ${creado}`, false);
+        setFieldMsg("backupEstado", `Copia creada en ${creado}`, false);
       } catch {
         /* el error ya se ha mostrado */
       }
     });
 
     document.getElementById("btnCrearBackupZip")?.addEventListener("click", async () => {
-      const rutaZip = document.getElementById("rutaBackup").value.trim();
-      if (!rutaZip) return;
+      const campo = document.getElementById("rutaBackup");
+      const rutaZip = campo.value.trim() || nombreCopiaPorDefecto("zip");
+      campo.value = rutaZip;
       try {
         const creado = await runAction(
           async () => {
@@ -2957,11 +2969,11 @@
             await cargarBackups();
             return res;
           },
-          { errMsg: "Error creando backup ZIP", targetId: "backupEstado" }
+          { errMsg: "Error creando la copia .zip", targetId: "backupEstado" }
         );
         setFieldMsg(
           "backupEstado",
-          `ZIP creado en ${creado?.ruta_zip} (${creado?.pdfs_incluidos ?? 0} PDF adjuntos).`,
+          `Copia .zip creada en ${creado?.ruta_zip} (${creado?.pdfs_incluidos ?? 0} PDF adjuntos).`,
           false
         );
       } catch {
@@ -2979,7 +2991,7 @@
       runAction(async () => {
         await tauriInvoke("desfragmentar_db");
         await cargarBackups();
-      }, { okMsg: "Base de datos desfragmentada.", errMsg: "Error desfragmentando DB", targetId: "backupEstado" })
+      }, { okMsg: "Base de datos compactada.", errMsg: "Error compactando la base de datos", targetId: "backupEstado" })
     );
 
     window.addEventListener("DOMContentLoaded", () => {
@@ -2992,6 +3004,9 @@
         if (el && !el.value) el.value = hoy;
       }
       actualizarLimiteInstancia();
+      // El ejercicio propuesto para cerrar es el año en curso, no uno fijo.
+      const campoEjercicio = document.getElementById("cierreEjercicioAno");
+      if (campoEjercicio) campoEjercicio.value = String(new Date().getFullYear());
       Promise.allSettled([
         cargarDiagnostico(),
         cargarConfiguracion(), cargarSocios(), cargarCuotasPendientes(), cargarContabilidad(),
