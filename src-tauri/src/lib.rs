@@ -1026,7 +1026,7 @@ fn generar_informe(
 
     let id = {
         let db = lock_db(&state)?;
-        db.registrar_informe_emitido(&tipo_limpio, ejercicio, None, &ext, Some(&ruta_str))
+        db.registrar_informe_emitido(&tipo_limpio, ejercicio, None, ext, Some(&ruta_str))
             .map_err(|e| format!("Error registrando informe emitido: {}", e))?
     };
 

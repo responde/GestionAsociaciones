@@ -2064,9 +2064,8 @@ impl Database {
             return Err(format!("No se pudo sustituir la base de datos: {}", e));
         }
 
-        let abierta = Connection::open(&destino).map(|conn| {
-            configurar_conexion(&conn, &destino);
-            conn
+        let abierta = Connection::open(&destino).inspect(|conn| {
+            configurar_conexion(conn, &destino);
         });
         self.conn = match abierta {
             Ok(conn) => conn,
@@ -2568,6 +2567,19 @@ impl Database {
     }
 
     pub fn generar_recibo_cuota(&self, cuota_id: i64) -> Result<String, String> {
+        // Fila de la cuota tal y como se lee para anotar el cobro a mano.
+        type FilaCuota = (
+            String,
+            f64,
+            i32,
+            i32,
+            Option<String>,
+            String,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+        );
         let (
             socio_nombre,
             importe,
@@ -2579,18 +2591,7 @@ impl Database {
             forma_pago,
             numero_recibo_opt,
             fecha_emision_opt,
-        ): (
-            String,
-            f64,
-            i32,
-            i32,
-            Option<String>,
-            String,
-            Option<String>,
-            Option<String>,
-            Option<String>,
-            Option<String>,
-        ) = self
+        ): FilaCuota = self
             .conn
             .query_row(
                 "SELECT socio_nombre, importe, mes, año, fecha_pago, estado,
@@ -2626,7 +2627,7 @@ impl Database {
 
         let ejercicio = fecha_pago
             .as_deref()
-            .and_then(|f| Self::extraer_ejercicio_iso(f))
+            .and_then(Self::extraer_ejercicio_iso)
             .unwrap_or(ano);
 
         let numero_recibo = match clean_opt_option_string(&numero_recibo_opt) {
@@ -4209,9 +4210,33 @@ impl Database {
         checklist: &ChecklistNormativa,
     ) -> Result<TramiteMunicipal, String> {
         let cfg = self.get_configuracion().unwrap_or_default();
-        let (nombre, tipo_act, f_ini, f_fin, horario, ubicacion, aforo, inscritos, via_pub, plan_em, exp_ayto): (
-            String, String, String, String, String, String, i64, i64, i64, i64, Option<String>,
-        ) = self
+        // Datos de la actividad que necesita el trámite municipal.
+        type FilaActividad = (
+            String,
+            String,
+            String,
+            String,
+            String,
+            String,
+            i64,
+            i64,
+            i64,
+            i64,
+            Option<String>,
+        );
+        let (
+            nombre,
+            tipo_act,
+            f_ini,
+            f_fin,
+            horario,
+            ubicacion,
+            aforo,
+            inscritos,
+            via_pub,
+            plan_em,
+            exp_ayto,
+        ): FilaActividad = self
             .conn
             .query_row(
                 "SELECT nombre, tipo, fecha_inicio, fecha_fin, horario, ubicacion,

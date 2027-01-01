@@ -342,9 +342,12 @@ mod pruebas {
         let fichero = extra.join("acta.pdf");
         fs::write(&fichero, "pdf").unwrap();
 
-        let resuelta =
-            ruta_dentro_del_area_de_datos(&base, &[extra.clone()], &fichero.to_string_lossy())
-                .unwrap();
+        let resuelta = ruta_dentro_del_area_de_datos(
+            &base,
+            std::slice::from_ref(&extra),
+            &fichero.to_string_lossy(),
+        )
+        .unwrap();
         assert!(resuelta.ends_with("acta.pdf"));
 
         let _ = fs::remove_dir_all(&base);

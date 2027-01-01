@@ -294,8 +294,9 @@ pub struct Socio {
     pub rgpd_version: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub enum SocioEstado {
+    #[default]
     Activo,
     Inactivo,
     Suspension,
@@ -320,12 +321,6 @@ impl Socio {
             3 => mes == 1,
             _ => true,
         }
-    }
-}
-
-impl Default for SocioEstado {
-    fn default() -> Self {
-        SocioEstado::Activo
     }
 }
 
