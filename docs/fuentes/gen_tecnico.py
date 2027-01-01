@@ -764,9 +764,9 @@ b(
     "porque cambiarla dejaría inservibles las huellas ya guardadas."
 )
 b(
-    "En el repositorio hay **dos ficheros de licencia** (`LICENSE` y `LICENSE.md`) casi iguales, "
-    "que solo se distinguen en el titular del copyright. Dejarlos o unificarlos es una decisión de "
-    "quien mantiene el proyecto; se han dejado tal cual."
+    "La licencia es MIT y está en un único fichero, `LICENSE.md`. Antes había dos (`LICENSE` y "
+    "`LICENSE.md`), idénticas salvo en el titular del copyright: en la 0.6.9 se borró la que no "
+    "lleva extensión. Cargo.toml declara la misma licencia con `license = \"MIT\"`."
 )
 b(
     "El informe de **transparencia y RGPD** es el brazo por defecto del `match` de `generar_informe`: "
