@@ -59,8 +59,8 @@ parte de la base de datos: al copiar o mover los datos hay que copiarlos tambié
 * `src-tauri/src/lib.rs`: comandos de Tauri, informes y paquetes `.zip`.
 * `src-tauri/ui/index.html`: interfaz de usuario.
 * `src-tauri/tauri.conf.json`: ventana, rutas del frontend y empaquetado.
-* `docs/`: manual de usuario y manual técnico. Están escritos para la versión
-  0.50, así que pueden quedarse cortos en lo de banco y subvenciones.
+* `docs/`: manual de usuario y manual técnico, escritos para la versión 0.6.9
+  (incluyen dónde se guardan los datos, banco, subvenciones y copias).
 * `legacy/`: versión anterior de línea de órdenes y interfaz web. Ya no se
   compila; se conserva como referencia.
 
