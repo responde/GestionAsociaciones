@@ -1,5 +1,6 @@
 mod database;
 mod models;
+mod rutas;
 
 use base64::Engine;
 use chrono::Local;
@@ -16,7 +17,18 @@ use tauri::State;
 use zip::write::SimpleFileOptions;
 use zip::ZipWriter;
 
-pub struct DbState(pub Mutex<Database>);
+/// Estado compartido de la aplicación.
+pub struct DbState {
+    /// Base de datos. Si no se pudo abrir la real se usa una base de datos vacía
+    /// en memoria y `error_arranque` guarda el motivo, de forma que la
+    /// aplicación arranca avisando del problema en lugar de cerrarse de golpe.
+    pub db: Mutex<Database>,
+    pub error_arranque: Option<String>,
+    /// Aviso sobre el directorio de datos elegido (modo portable o datos
+    /// copiados a los datos de la aplicación).
+    pub aviso_datos: Option<String>,
+    pub directorio_datos: PathBuf,
+}
 
 const SUBVENCIONES_BRIDGE_JS: &str = r#"
 (() => {
@@ -62,8 +74,33 @@ pub struct BackupZipResultado {
     pub total_actas: usize,
 }
 
-fn lock_db<'r>(state: &'r State<'_, DbState>) -> Result<std::sync::MutexGuard<'r, Database>, String> {
-    state.0.lock().map_err(|_| "Error bloqueando la base de datos".to_string())
+fn lock_db<'r>(
+    state: &'r State<'_, DbState>,
+) -> Result<std::sync::MutexGuard<'r, Database>, String> {
+    if let Some(error) = state.error_arranque.as_ref() {
+        return Err(error.clone());
+    }
+    state
+        .db
+        .lock()
+        .map_err(|_| "Error bloqueando la base de datos".to_string())
+}
+
+/// Carpetas de documentos configuradas por la asociación, usadas para validar
+/// rutas de lectura/apertura de documentos.
+fn carpetas_de_documentos(db: &Database) -> Vec<PathBuf> {
+    let config = db.get_configuracion().ok();
+    let mut carpetas = vec![
+        db.backups_dir(),
+        db.base_dir().join("informes"),
+        db.base_dir().join("recibos"),
+        db.base_dir().join("memorias_subvenciones"),
+    ];
+    if let Some(config) = config {
+        carpetas.push(db.base_dir().join(&config.directorio_actas_pdf));
+        carpetas.push(db.base_dir().join(&config.directorio_instancias_pdf));
+    }
+    carpetas
 }
 
 fn decode_base64_archivo(b64: &str) -> Result<Vec<u8>, String> {
@@ -135,11 +172,8 @@ fn get_configuracion(state: State<'_, DbState>) -> Result<ConfiguracionAsociacio
 }
 
 #[tauri::command]
-fn leer_icono_config_data_url(ruta: String) -> Result<String, String> {
-    let path = PathBuf::from(ruta.trim());
-    if !path.exists() || !path.is_file() {
-        return Err(format!("El icono no existe: {}", path.display()));
-    }
+fn leer_icono_config_data_url(state: State<'_, DbState>, ruta: String) -> Result<String, String> {
+    let path = ruta_de_documento(&state, &ruta)?;
     let bytes = fs::read(&path).map_err(|e| format!("Error leyendo icono: {}", e))?;
     let ext = path
         .extension()
@@ -305,10 +339,7 @@ fn generar_recibo_cuota(state: State<'_, DbState>, cuota_id: i64) -> Result<Stri
 }
 
 #[tauri::command]
-fn list_cuotas(
-    state: State<'_, DbState>,
-    estado: Option<String>,
-) -> Result<Vec<Cuota>, String> {
+fn list_cuotas(state: State<'_, DbState>, estado: Option<String>) -> Result<Vec<Cuota>, String> {
     let db = lock_db(&state)?;
     db.list_cuotas(estado.as_deref())
         .map_err(|e| format!("Error listando cuotas: {}", e))
@@ -336,7 +367,9 @@ fn insert_partida(state: State<'_, DbState>, partida: Partida) -> Result<(), Str
 }
 
 #[tauri::command]
-fn list_movimientos_bancarios(state: State<'_, DbState>) -> Result<Vec<MovimientoBancario>, String> {
+fn list_movimientos_bancarios(
+    state: State<'_, DbState>,
+) -> Result<Vec<MovimientoBancario>, String> {
     let db = lock_db(&state)?;
     db.list_movimientos_bancarios()
         .map_err(|e| format!("Error listando movimientos: {}", e))
@@ -519,20 +552,31 @@ fn list_comunicados(state: State<'_, DbState>) -> Result<Vec<Comunicado>, String
 }
 
 #[tauri::command]
-fn insert_comunicado(state: State<'_, DbState>, comunicado: Comunicado) -> Result<Comunicado, String> {
+fn insert_comunicado(
+    state: State<'_, DbState>,
+    comunicado: Comunicado,
+) -> Result<Comunicado, String> {
     let db = lock_db(&state)?;
     db.insert_comunicado(&comunicado)
         .map_err(|e| format!("Error insertando comunicado: {}", e))
 }
 
 #[tauri::command]
-fn abrir_archivo_sistema(ruta_archivo: String) -> Result<(), String> {
-    abrir_en_sistema(Path::new(&ruta_archivo))
+fn abrir_archivo_sistema(state: State<'_, DbState>, ruta_archivo: String) -> Result<(), String> {
+    let ruta = ruta_de_documento(&state, &ruta_archivo)?;
+    abrir_en_sistema(&ruta)
 }
 
 #[tauri::command]
-fn abrir_ruta(ruta: String) -> Result<(), String> {
-    abrir_en_sistema(Path::new(&ruta))
+fn abrir_ruta(state: State<'_, DbState>, ruta: String) -> Result<(), String> {
+    let ruta = ruta_de_documento(&state, &ruta)?;
+    abrir_en_sistema(&ruta)
+}
+
+/// Resuelve una ruta de documento dentro del área de datos de la aplicación.
+fn ruta_de_documento(state: &State<'_, DbState>, ruta: &str) -> Result<PathBuf, String> {
+    let db = lock_db(state)?;
+    rutas::ruta_dentro_del_area_de_datos(db.base_dir(), &carpetas_de_documentos(&db), ruta)
 }
 
 // ============================================================================
@@ -628,19 +672,13 @@ fn insert_subvencion(
 }
 
 #[tauri::command]
-fn update_subvencion(
-    state: State<'_, DbState>,
-    subvencion: Subvencion,
-) -> Result<(), String> {
+fn update_subvencion(state: State<'_, DbState>, subvencion: Subvencion) -> Result<(), String> {
     let db = lock_db(&state)?;
     db.update_subvencion(&subvencion)
 }
 
 #[tauri::command]
-fn delete_subvencion(
-    state: State<'_, DbState>,
-    subvencion_id: i64,
-) -> Result<(), String> {
+fn delete_subvencion(state: State<'_, DbState>, subvencion_id: i64) -> Result<(), String> {
     let db = lock_db(&state)?;
     db.delete_subvencion(subvencion_id)
 }
@@ -708,10 +746,7 @@ fn upsert_subvencion_documento(
 }
 
 #[tauri::command]
-fn delete_subvencion_documento(
-    state: State<'_, DbState>,
-    documento_id: i64,
-) -> Result<(), String> {
+fn delete_subvencion_documento(state: State<'_, DbState>, documento_id: i64) -> Result<(), String> {
     let db = lock_db(&state)?;
     db.delete_subvencion_documento(documento_id)
 }
@@ -798,7 +833,9 @@ fn generar_informe(
                     .list_socios()
                     .map_err(|e| format!("Error leyendo socios: {}", e))?;
                 if ext == "csv" {
-                    let mut out = String::from("id;apellidos;nombre;dni;estado;cuota_mensual;rgpd_fecha;rgpd_version\n");
+                    let mut out = String::from(
+                        "id;apellidos;nombre;dni;estado;cuota_mensual;rgpd_fecha;rgpd_version\n",
+                    );
                     for s in socios {
                         out.push_str(&format!(
                             "{};{};{};{};{};{:.2};{};{}\n",
@@ -851,7 +888,9 @@ fn generar_informe(
                     .list_cuotas_pendientes()
                     .map_err(|e| format!("Error leyendo cuotas: {}", e))?;
                 if ext == "csv" {
-                    let mut out = String::from("id;socio_id;socio_nombre;mes;ano;importe;estado;numero_recibo\n");
+                    let mut out = String::from(
+                        "id;socio_id;socio_nombre;mes;ano;importe;estado;numero_recibo\n",
+                    );
                     for c in cuotas {
                         out.push_str(&format!(
                             "{};{};{};{:02};{};{:.2};{};{}\n",
@@ -1005,7 +1044,8 @@ fn generar_informe(
                         rows
                     )
                 } else {
-                    let mut out = format!("RESUMEN DE SUBVENCIONES — {}\n\n", cfg.nombre_asociacion);
+                    let mut out =
+                        format!("RESUMEN DE SUBVENCIONES — {}\n\n", cfg.nombre_asociacion);
                     for s in subs {
                         out.push_str(&format!(
                             "#{} [{}] {} ({}) | Solicitado: {:.2} € | Concedido: {:.2} € | Límite: {}\n",
@@ -1095,11 +1135,8 @@ fn list_informes_emitidos(state: State<'_, DbState>) -> Result<Vec<InformeEmitid
 }
 
 #[tauri::command]
-fn leer_informe(ruta_archivo: String) -> Result<String, String> {
-    let path = PathBuf::from(ruta_archivo.trim());
-    if !path.exists() {
-        return Err(format!("El archivo de informe no existe: {}", path.display()));
-    }
+fn leer_informe(state: State<'_, DbState>, ruta_archivo: String) -> Result<String, String> {
+    let path = ruta_de_documento(&state, &ruta_archivo)?;
     fs::read_to_string(&path).map_err(|e| format!("Error leyendo informe: {}", e))
 }
 
@@ -1170,8 +1207,7 @@ fn crear_backup_zip_con_db(
         .map_err(|e| format!("Error leyendo DB para ZIP: {}", e))?;
     let _ = fs::remove_file(&snap_db);
 
-    let file = fs::File::create(&destino)
-        .map_err(|e| format!("Error creando ZIP: {}", e))?;
+    let file = fs::File::create(&destino).map_err(|e| format!("Error creando ZIP: {}", e))?;
     let mut zip = ZipWriter::new(file);
     let opts = SimpleFileOptions::default();
 
@@ -1186,11 +1222,9 @@ fn crear_backup_zip_con_db(
             let p = Path::new(ruta_pdf);
             if p.exists() && p.is_file() {
                 if let Ok(bytes) = fs::read(p) {
-                    let nombre = p
-                        .file_name()
-                        .and_then(|n| n.to_str())
-                        .unwrap_or("acta.pdf");
-                    let entry_name = format!("{}/{}", directorio_actas_ref.trim_matches('/'), nombre);
+                    let nombre = p.file_name().and_then(|n| n.to_str()).unwrap_or("acta.pdf");
+                    let entry_name =
+                        format!("{}/{}", directorio_actas_ref.trim_matches('/'), nombre);
                     if zip.start_file(entry_name, opts).is_ok() {
                         let _ = zip.write_all(&bytes);
                         pdfs_incluidos += 1;
@@ -1241,20 +1275,132 @@ fn desfragmentar_db(state: State<'_, DbState>) -> Result<(), String> {
 // Arranque Tauri
 // ============================================================================
 
+/// Elige el directorio de datos y abre la base de datos.
+///
+/// Si la base de datos no puede abrirse la aplicación sigue arrancando, con el
+/// motivo en `error_arranque`: así todos los comandos devuelven el problema en
+/// lugar de cerrar la aplicación de golpe.
+fn estado_inicial(app: &tauri::AppHandle) -> DbState {
+    let alternativa = app.path().app_data_dir().unwrap_or_else(|e| {
+        eprintln!(
+            "[gestión de asociación] No se pudo obtener el directorio de datos de la aplicación ({}). Se usará el directorio actual.",
+            e
+        );
+        PathBuf::from(".")
+    });
+
+    let datos = rutas::resolver_directorio_datos(std::env::current_exe().ok(), &alternativa);
+    eprintln!(
+        "[gestión de asociación] Datos de la aplicación en {} ({}).",
+        datos.ruta.display(),
+        if datos.portable {
+            "junto al programa"
+        } else {
+            "datos de la aplicación"
+        }
+    );
+    if let Some(aviso) = datos.aviso.as_ref() {
+        eprintln!("[gestión de asociación] {aviso}");
+    }
+
+    let directorio_datos = datos.ruta.clone();
+    match Database::new_in_dir(directorio_datos.clone()) {
+        Ok(db) => DbState {
+            db: Mutex::new(db),
+            error_arranque: None,
+            aviso_datos: datos.aviso,
+            directorio_datos,
+        },
+        Err(e) => {
+            let mensaje = format!(
+                "No se pudo abrir la base de datos. Motivo: {}. Fichero: {}. Revisa los permisos de la carpeta o restaura una copia de seguridad.",
+                e,
+                directorio_datos.join(rutas::ARCHIVO_BD).display()
+            );
+            eprintln!("[gestión de asociación] {mensaje}");
+            guardar_log_arranque(&directorio_datos, &mensaje);
+            let db = Database::nuevo_en_memoria()
+                .expect("No se pudo crear la base de datos de reserva en memoria");
+            DbState {
+                db: Mutex::new(db),
+                error_arranque: Some(mensaje),
+                aviso_datos: datos.aviso,
+                directorio_datos,
+            }
+        }
+    }
+}
+
+/// Escribe el error de arranque en un fichero de texto, junto a la base de datos
+/// o en el directorio temporal si ahí tampoco se puede escribir.
+fn guardar_log_arranque(dir_datos: &Path, mensaje: &str) {
+    use std::fs::OpenOptions;
+    let contenido = format!(
+        "[{}] {}\n",
+        Local::now().format("%Y-%m-%d %H:%M:%S"),
+        mensaje
+    );
+    for ruta in [
+        dir_datos.join("error_arranque.log"),
+        std::env::temp_dir().join("gestion_asociaciones_error_arranque.log"),
+    ] {
+        if let Ok(mut fichero) = OpenOptions::new().create(true).append(true).open(&ruta) {
+            let _ = fichero.write_all(contenido.as_bytes());
+            return;
+        }
+    }
+}
+
+/// Información de la carpeta de datos que usa la aplicación (soporte/depuración).
+#[derive(Serialize)]
+pub struct Diagnostico {
+    pub directorio_datos: String,
+    pub ruta_base_datos: String,
+    pub aviso_datos: Option<String>,
+    pub error_arranque: Option<String>,
+}
+
+#[tauri::command]
+fn diagnostico(state: State<'_, DbState>) -> Result<Diagnostico, String> {
+    let (ruta_base_datos, error_arranque) = match state.error_arranque.as_ref() {
+        Some(error) => (
+            state
+                .directorio_datos
+                .join(rutas::ARCHIVO_BD)
+                .to_string_lossy()
+                .into_owned(),
+            Some(error.clone()),
+        ),
+        None => {
+            let db = lock_db(&state)?;
+            (
+                db.db_path().to_string_lossy().into_owned(),
+                state.error_arranque.clone(),
+            )
+        }
+    };
+
+    Ok(Diagnostico {
+        directorio_datos: state.directorio_datos.to_string_lossy().into_owned(),
+        ruta_base_datos,
+        aviso_datos: state.aviso_datos.clone(),
+        error_arranque,
+    })
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let db = Database::new().expect("No se pudo inicializar la base de datos SQLite");
-
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            app.manage(estado_inicial(app.handle()));
             if let Some(win) = app.get_webview_window("main") {
                 let _ = win.eval(SUBVENCIONES_BRIDGE_JS);
             }
             Ok(())
         })
-        .manage(DbState(Mutex::new(db)))
         .invoke_handler(tauri::generate_handler![
+            diagnostico,
             get_configuracion,
             leer_icono_config_data_url,
             save_configuracion,
@@ -1326,7 +1472,13 @@ pub fn run() {
             restaurar_backup,
             eliminar_backup,
             desfragmentar_db,
-        ])
-        .run(tauri::generate_context!())
-        .expect("Error al ejecutar la aplicación Tauri");
+        ]);
+
+    match builder.build(tauri::generate_context!()) {
+        Ok(app) => app.run(|_app, _event| {}),
+        Err(e) => {
+            eprintln!("[gestión de asociación] No se pudo iniciar la aplicación: {e}");
+            std::process::exit(1);
+        }
+    }
 }

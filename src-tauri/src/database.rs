@@ -5,7 +5,7 @@ use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::Read;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 use zip::ZipArchive;
 
@@ -216,21 +216,33 @@ pub fn parsear_norma43(contenido: &str) -> Vec<MovimientoNorma43Draft> {
 }
 
 impl Database {
-    pub fn new() -> Result<Self, rusqlite::Error> {
-        Self::new_in_dir(PathBuf::from("."))
-    }
-
+    /// Abre (o crea, si no existe) la base de datos dentro de `base_dir`.
     pub fn new_in_dir(base_dir: PathBuf) -> Result<Self, rusqlite::Error> {
         let _ = fs::create_dir_all(&base_dir);
-        let db_path = base_dir.join("asociacion.db");
+        let db_path = base_dir.join(crate::rutas::ARCHIVO_BD);
         let conn = Connection::open(&db_path)?;
         let mut db = Database { conn, base_dir };
         db.init_schema()?;
         Ok(db)
     }
 
+    /// Base de datos en memoria, sin esquema, que solo se usa como reserva cuando
+    /// no ha sido posible abrir la base de datos real. Ninguna consulta debe
+    /// llegar a ejecutarse contra ella (ver `DbState::error_arranque`).
+    pub(crate) fn nuevo_en_memoria() -> Result<Self, rusqlite::Error> {
+        Ok(Database {
+            conn: Connection::open_in_memory()?,
+            base_dir: PathBuf::from("."),
+        })
+    }
+
+    /// Directorio donde viven la base de datos y los documentos.
+    pub fn base_dir(&self) -> &Path {
+        self.base_dir.as_path()
+    }
+
     pub fn db_path(&self) -> PathBuf {
-        self.base_dir.join("asociacion.db")
+        self.base_dir.join(crate::rutas::ARCHIVO_BD)
     }
 
     pub fn backups_dir(&self) -> PathBuf {
@@ -366,7 +378,10 @@ impl Database {
             )
             .map_err(|e| format!("Error reabriendo ejercicio {}: {}", ejercicio, e))?;
         if afectadas == 0 {
-            return Err(format!("No existe un cierre registrado para {}.", ejercicio));
+            return Err(format!(
+                "No existe un cierre registrado para {}.",
+                ejercicio
+            ));
         }
         Ok(())
     }
@@ -616,8 +631,8 @@ impl Database {
 
         Ok(())
     }
-	
-	pub fn update_subvencion(&self, sub: &Subvencion) -> Result<(), String> {
+
+    pub fn update_subvencion(&self, sub: &Subvencion) -> Result<(), String> {
         if sub.id <= 0 {
             return Err("ID de subvención no válido para editar.".to_string());
         }
@@ -625,9 +640,13 @@ impl Database {
             .ok_or_else(|| "El título de la subvención es obligatorio.".to_string())?;
         let proyecto_id = sub.proyecto_id.filter(|&id| id > 0);
         let estado = clean_opt_string(&sub.estado).unwrap_or_else(|| "Borrador".to_string());
-        let tipo_conv = clean_opt_string(&sub.tipo_convocatoria)
-            .unwrap_or_else(|| "Municipal".to_string());
-        let dias_aviso = if sub.dias_aviso >= 0 { sub.dias_aviso } else { 15 };
+        let tipo_conv =
+            clean_opt_string(&sub.tipo_convocatoria).unwrap_or_else(|| "Municipal".to_string());
+        let dias_aviso = if sub.dias_aviso >= 0 {
+            sub.dias_aviso
+        } else {
+            15
+        };
 
         let afectadas = self
             .conn
@@ -887,9 +906,13 @@ impl Database {
             .ok_or_else(|| "El título de la subvención es obligatorio.".to_string())?;
         let proyecto_id = sub.proyecto_id.filter(|&id| id > 0);
         let estado = clean_opt_string(&sub.estado).unwrap_or_else(|| "Borrador".to_string());
-        let tipo_conv = clean_opt_string(&sub.tipo_convocatoria)
-            .unwrap_or_else(|| "Municipal".to_string());
-        let dias_aviso = if sub.dias_aviso >= 0 { sub.dias_aviso } else { 15 };
+        let tipo_conv =
+            clean_opt_string(&sub.tipo_convocatoria).unwrap_or_else(|| "Municipal".to_string());
+        let dias_aviso = if sub.dias_aviso >= 0 {
+            sub.dias_aviso
+        } else {
+            15
+        };
 
         self.conn
             .execute(
@@ -948,7 +971,11 @@ impl Database {
             ("Terceros", "Ficha de alta de terceros / cuenta bancaria", 1),
             ("Memoria", "Memoria técnica y económica firmada", 1),
             ("Facturas", "Facturas, recibos y justificantes de pago", 1),
-            ("Difusion", "Pruebas de difusión y fotografías de actividad", 0),
+            (
+                "Difusion",
+                "Pruebas de difusión y fotografías de actividad",
+                0,
+            ),
         ];
         for (tipo_doc, nombre_doc, oblig) in docs_base {
             let _ = self.conn.execute(
@@ -972,8 +999,8 @@ impl Database {
         importe_concedido: Option<f64>,
         expediente_ref: Option<String>,
     ) -> Result<(), String> {
-        let estado_limpio = clean_opt_string(estado)
-            .ok_or_else(|| "Estado de subvención no válido".to_string())?;
+        let estado_limpio =
+            clean_opt_string(estado).ok_or_else(|| "Estado de subvención no válido".to_string())?;
         let exp_limpio = clean_opt_option_string(&expediente_ref);
         let afectadas = self
             .conn
@@ -1486,7 +1513,10 @@ impl Database {
         Ok(())
     }
 
-    pub fn listar_backups(&self, carpeta_opcional: Option<&str>) -> Result<Vec<BackupInfo>, String> {
+    pub fn listar_backups(
+        &self,
+        carpeta_opcional: Option<&str>,
+    ) -> Result<Vec<BackupInfo>, String> {
         let dir = match carpeta_opcional.map(str::trim).filter(|s| !s.is_empty()) {
             Some(r) => PathBuf::from(r),
             None => self.backups_dir(),
@@ -1590,8 +1620,8 @@ impl Database {
         let (origen_db, temp_extraido) = if ext == "zip" {
             let file = File::open(&origen)
                 .map_err(|e| format!("No se pudo abrir el ZIP de backup: {}", e))?;
-            let mut archive = ZipArchive::new(file)
-                .map_err(|e| format!("El fichero ZIP no es válido: {}", e))?;
+            let mut archive =
+                ZipArchive::new(file).map_err(|e| format!("El fichero ZIP no es válido: {}", e))?;
             let mut entry = archive
                 .by_name("asociacion.db")
                 .map_err(|e| format!("El ZIP no contiene asociacion.db: {}", e))?;
@@ -1716,10 +1746,12 @@ impl Database {
         let nombre = clean_opt_string(&cfg.nombre_asociacion)
             .unwrap_or_else(|| "Gestor Asociación".to_string());
         let subtitulo = cfg.subtitulo_asociacion.trim().to_string();
-        let dir_actas = clean_opt_string(&cfg.directorio_actas_pdf)
-            .unwrap_or_else(|| "actas_asamblea".to_string());
-        let dir_instancias = clean_opt_string(&cfg.directorio_instancias_pdf)
-            .unwrap_or_else(|| "instancias_organismos".to_string());
+        let dir_actas =
+            crate::rutas::normalizar_dir_config(&cfg.directorio_actas_pdf, "actas_asamblea")?;
+        let dir_instancias = crate::rutas::normalizar_dir_config(
+            &cfg.directorio_instancias_pdf,
+            "instancias_organismos",
+        )?;
         let nif_cif = clean_opt_option_string(&cfg.nif_cif);
 
         let mut icono_tipo = if cfg.icono_tipo.trim() == "imagen" {
@@ -1735,11 +1767,17 @@ impl Database {
             let cfg_dir = self.base_dir.join("configuracion_asociacion");
             fs::create_dir_all(&cfg_dir)
                 .map_err(|e| format!("No se pudo crear el directorio de configuración: {}", e))?;
-            let ext_limpia = icono_ext
+            // La extensión llega del interfaz: solo se admiten alfanuméricos para
+            // que no pueda escribirse el icono fuera del directorio de configuración.
+            let ext_limpia: String = icono_ext
                 .unwrap_or("png")
                 .trim()
                 .trim_start_matches('.')
-                .to_lowercase();
+                .to_lowercase()
+                .chars()
+                .filter(|c| c.is_ascii_alphanumeric())
+                .take(5)
+                .collect();
             let ext_final = if ext_limpia.is_empty() {
                 "png".to_string()
             } else {
@@ -2145,7 +2183,13 @@ impl Database {
 
         let nombre_seguro: String = numero_recibo
             .chars()
-            .map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' })
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '-' {
+                    c
+                } else {
+                    '_'
+                }
+            })
             .collect();
         let ruta_archivo = dir_recibos.join(format!("{}.html", nombre_seguro));
         let ruta_str = ruta_archivo.to_string_lossy().to_string();
@@ -2253,7 +2297,13 @@ impl Database {
             .split('-')
             .next()
             .and_then(|s| s.trim().parse::<i32>().ok())
-            .unwrap_or_else(|| Local::now().format("%Y").to_string().parse().unwrap_or(2026));
+            .unwrap_or_else(|| {
+                Local::now()
+                    .format("%Y")
+                    .to_string()
+                    .parse()
+                    .unwrap_or(2026)
+            });
 
         if self.is_ejercicio_cerrado(anio_pago)? {
             return Err(format!(
@@ -2741,7 +2791,9 @@ impl Database {
                     params![movimiento_id],
                     |row| Ok((row.get(0)?, row.get(1)?)),
                 )?;
-                let patron = ordenante.filter(|s| !s.trim().is_empty()).unwrap_or(concepto);
+                let patron = ordenante
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or(concepto);
                 let patron_limpio = patron.trim();
                 if !patron_limpio.is_empty() {
                     self.conn.execute(
@@ -2781,10 +2833,7 @@ impl Database {
         Ok(())
     }
 
-    pub fn sugerir_cuotas_para_movimiento(
-        &self,
-        movimiento_id: i64,
-    ) -> Result<Vec<Cuota>, String> {
+    pub fn sugerir_cuotas_para_movimiento(&self, movimiento_id: i64) -> Result<Vec<Cuota>, String> {
         let (socio_id_opt, importe): (Option<i64>, f64) = self
             .conn
             .query_row(
@@ -2832,7 +2881,13 @@ impl Database {
             .split('-')
             .next()
             .and_then(|s| s.trim().parse::<i32>().ok())
-            .unwrap_or_else(|| Local::now().format("%Y").to_string().parse().unwrap_or(2026));
+            .unwrap_or_else(|| {
+                Local::now()
+                    .format("%Y")
+                    .to_string()
+                    .parse()
+                    .unwrap_or(2026)
+            });
 
         if self.is_ejercicio_cerrado(anio_pago)? {
             return Err(format!(
@@ -3074,8 +3129,13 @@ impl Database {
         } else {
             self.base_dir.join(raw_dir)
         };
-        fs::create_dir_all(&target_dir)
-            .map_err(|e| format!("No se pudo crear el directorio '{}': {}", target_dir.display(), e))?;
+        fs::create_dir_all(&target_dir).map_err(|e| {
+            format!(
+                "No se pudo crear el directorio '{}': {}",
+                target_dir.display(),
+                e
+            )
+        })?;
         let nombre_limpio: String = pdf_nombre
             .trim()
             .chars()
@@ -3092,8 +3152,13 @@ impl Database {
             format!("{}.pdf", nombre_limpio)
         };
         let destino = target_dir.join(&nombre_final);
-        fs::write(&destino, pdf_bytes)
-            .map_err(|e| format!("No se pudo guardar el PDF en '{}': {}", destino.display(), e))?;
+        fs::write(&destino, pdf_bytes).map_err(|e| {
+            format!(
+                "No se pudo guardar el PDF en '{}': {}",
+                destino.display(),
+                e
+            )
+        })?;
         Ok(destino.to_string_lossy().to_string())
     }
 
@@ -3148,9 +3213,18 @@ impl Database {
             pdf_nombre_guardado = Some(nombre_archivo);
             pdf_ruta_guardada = Some(ruta_fisica);
         }
-        let plazo_dias = if instancia.plazo_dias > 0 { instancia.plazo_dias } else { 30 };
-        let dias_aviso = if instancia.dias_aviso >= 0 { instancia.dias_aviso } else { 5 };
-        let estado_limpio = clean_opt_string(&instancia.estado).unwrap_or_else(|| "Presentada".to_string());
+        let plazo_dias = if instancia.plazo_dias > 0 {
+            instancia.plazo_dias
+        } else {
+            30
+        };
+        let dias_aviso = if instancia.dias_aviso >= 0 {
+            instancia.dias_aviso
+        } else {
+            5
+        };
+        let estado_limpio =
+            clean_opt_string(&instancia.estado).unwrap_or_else(|| "Presentada".to_string());
         let ejercicio_calc = instancia.ejercicio.or_else(|| {
             instancia
                 .fecha_envio
@@ -3211,7 +3285,10 @@ impl Database {
                     params![id, etiqueta_id],
                 )
                 .map_err(|e| format!("Error asociando etiqueta a instancia: {}", e))?;
-            if !etiquetas_guardadas.iter().any(|e: &String| e.eq_ignore_ascii_case(tag)) {
+            if !etiquetas_guardadas
+                .iter()
+                .any(|e: &String| e.eq_ignore_ascii_case(tag))
+            {
                 etiquetas_guardadas.push(tag.to_string());
             }
         }
@@ -3224,7 +3301,9 @@ impl Database {
             es_transparencia: instancia.es_transparencia,
             plazo_dias,
             dias_aviso,
-            fecha_limite_transparencia: clean_opt_option_string(&instancia.fecha_limite_transparencia),
+            fecha_limite_transparencia: clean_opt_option_string(
+                &instancia.fecha_limite_transparencia,
+            ),
             directorio_ref: dir_ref,
             pdf_nombre: pdf_nombre_guardado,
             pdf_ruta: pdf_ruta_guardada,
@@ -3348,7 +3427,10 @@ impl Database {
         rows.collect()
     }
 
-    pub fn insert_comunicado(&self, comunicado: &Comunicado) -> Result<Comunicado, rusqlite::Error> {
+    pub fn insert_comunicado(
+        &self,
+        comunicado: &Comunicado,
+    ) -> Result<Comunicado, rusqlite::Error> {
         let canal_limpio =
             clean_opt_string(&comunicado.canal).unwrap_or_else(|| "Correo electrónico".to_string());
         let acta_titulo_limpio = clean_opt_option_string(&comunicado.acta_titulo);
@@ -3404,7 +3486,9 @@ impl Database {
             Ok(Actividad {
                 id: row.get(0)?,
                 nombre: row.get(1)?,
-                tipo: row.get::<_, Option<String>>(2)?.unwrap_or_else(|| "General".to_string()),
+                tipo: row
+                    .get::<_, Option<String>>(2)?
+                    .unwrap_or_else(|| "General".to_string()),
                 fecha_inicio: row.get(3)?,
                 fecha_fin: row.get(4)?,
                 horario: row.get::<_, Option<String>>(5)?.unwrap_or_default(),
@@ -3414,7 +3498,9 @@ impl Database {
                 via_publica: row.get::<_, i64>(9).unwrap_or(0) != 0,
                 requiere_plan_emergencia: row.get::<_, i64>(10).unwrap_or(0) != 0,
                 expediente_ayto: row.get(11)?,
-                estado: row.get::<_, Option<String>>(12)?.unwrap_or_else(|| "Planificada".to_string()),
+                estado: row
+                    .get::<_, Option<String>>(12)?
+                    .unwrap_or_else(|| "Planificada".to_string()),
                 proyecto_id: row.get(13)?,
                 notas: row.get(14)?,
             })
@@ -3486,7 +3572,9 @@ impl Database {
                 caducidad_titulo: row.get(7)?,
                 cert_delitos_sexuales_fecha: row.get(8)?,
                 seguro_ok: row.get::<_, i64>(9).unwrap_or(0) != 0,
-                estado: row.get::<_, Option<String>>(10)?.unwrap_or_else(|| "Activo".to_string()),
+                estado: row
+                    .get::<_, Option<String>>(10)?
+                    .unwrap_or_else(|| "Activo".to_string()),
             })
         })?;
         rows.collect()
@@ -3546,7 +3634,9 @@ impl Database {
                 actividad_id: row.get(1)?,
                 monitor_id: row.get(2)?,
                 monitor_nombre: row.get(3)?,
-                rol: row.get::<_, Option<String>>(4)?.unwrap_or_else(|| "Monitor".to_string()),
+                rol: row
+                    .get::<_, Option<String>>(4)?
+                    .unwrap_or_else(|| "Monitor".to_string()),
                 horas: row.get::<_, f64>(5).unwrap_or(0.0),
             })
         })?;
@@ -3572,7 +3662,15 @@ impl Database {
                 "SELECT nombre, apellidos, caducidad_titulo, cert_delitos_sexuales_fecha, seguro_ok
                  FROM monitores WHERE id = ?1",
                 params![monitor_id],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                    ))
+                },
             )
             .map_err(|e| format!("Monitor no encontrado: {}", e))?;
 
@@ -3590,7 +3688,9 @@ impl Database {
             .map(|s| s.trim().is_empty())
             .unwrap_or(true)
         {
-            return Err("Falta la fecha del certificado de delitos sexuales del monitor.".to_string());
+            return Err(
+                "Falta la fecha del certificado de delitos sexuales del monitor.".to_string(),
+            );
         }
 
         let rol_limpio = clean_opt_string(rol).unwrap_or_else(|| "Monitor".to_string());
@@ -3702,8 +3802,8 @@ impl Database {
         fs::create_dir_all(&dir_tramites)
             .map_err(|e| format!("No se pudo crear carpeta de trámites: {}", e))?;
         let fecha_borrador = hoy_iso();
-        let tipo_limpio = clean_opt_string(tipo_tramite)
-            .unwrap_or_else(|| "Declaración responsable".to_string());
+        let tipo_limpio =
+            clean_opt_string(tipo_tramite).unwrap_or_else(|| "Declaración responsable".to_string());
         let slug_tipo: String = tipo_limpio
             .to_lowercase()
             .chars()

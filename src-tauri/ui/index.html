@@ -111,6 +111,23 @@
     th { color: var(--muted); font-size: 0.8rem; text-transform: uppercase; }
     .muted { color: var(--muted); font-size: 0.85rem; }
     .err { color: var(--danger); font-weight: 600; }
+    .aviso-arranque {
+      margin: 0.8rem 1.4rem 0;
+      padding: 0.7rem 0.9rem;
+      border: 1px solid var(--danger);
+      border-left: 4px solid var(--danger);
+      border-radius: 6px;
+      background: #fff1f0;
+      color: var(--danger);
+      font-size: 0.9rem;
+      white-space: pre-wrap;
+    }
+    .aviso-arranque.aviso-info {
+      border-color: var(--warn);
+      border-left-color: var(--warn);
+      background: #fff8e8;
+      color: var(--warn);
+    }
     .ok-msg { color: var(--ok); font-weight: 600; }
     .badge {
       display: inline-block; padding: 0.15rem 0.5rem; border-radius: 999px;
@@ -226,6 +243,8 @@
     </div>
     <span id="globalStatus" class="muted">Listo</span>
   </header>
+
+  <div id="avisoArranque" class="aviso-arranque" hidden></div>
 
   <div class="layout">
     <nav id="menu">
@@ -868,6 +887,7 @@
       <section id="view-backups" class="view">
         <div class="card">
           <h2>Copias de seguridad y mantenimiento SQLite</h2>
+          <p id="datosUbicacion" class="muted"></p>
           <div class="row">
             <label style="flex:1;min-width:16rem;">
               Carpeta de backups
@@ -979,6 +999,32 @@
           ? window.subvencionesBridge.generarInforme(formato, rutaSalida)
           : tauriInvoke("generar_informe", { tipo: "subvenciones", formato, rutaSalida }),
     };
+
+    async function cargarDiagnostico() {
+      let diag = null;
+      try {
+        diag = await tauriInvoke("diagnostico");
+      } catch (_) {
+        return;
+      }
+      const ubicacion = document.getElementById("datosUbicacion");
+      if (ubicacion && diag?.ruta_base_datos) {
+        ubicacion.textContent = `La base de datos está en: ${diag.ruta_base_datos}`;
+      }
+      const aviso = document.getElementById("avisoArranque");
+      if (!aviso) return;
+      if (diag?.error_arranque) {
+        aviso.textContent = diag.error_arranque;
+        aviso.classList.remove("aviso-info");
+        aviso.hidden = false;
+      } else if (diag?.aviso_datos) {
+        aviso.textContent = diag.aviso_datos;
+        aviso.classList.add("aviso-info");
+        aviso.hidden = false;
+      } else {
+        aviso.hidden = true;
+      }
+    }
 
     async function runAction(fn, { okMsg = "", errMsg = "Error", targetId = "globalStatus" } = {}) {
       try {
@@ -2933,6 +2979,7 @@
       }
       actualizarLimiteInstancia();
       Promise.allSettled([
+        cargarDiagnostico(),
         cargarConfiguracion(), cargarSocios(), cargarCuotasPendientes(), cargarContabilidad(),
         cargarCierresEjercicio(), cargarBancos(), cargarProyectos(), cargarSubvenciones(), cargarActivos(),
         cargarPrestamos(), cargarActividades(), cargarMonitores(), cargarTramites(),
