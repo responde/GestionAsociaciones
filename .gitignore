@@ -38,3 +38,7 @@ Thumbs.db
 # Dependencias y sobras del frontend
 node_modules/
 dist/
+
+# Sobras de los guiones Python de docs/fuentes
+__pycache__/
+*.pyc
