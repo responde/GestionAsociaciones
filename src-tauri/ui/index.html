@@ -2935,24 +2935,46 @@
     document.getElementById("btnCrearBackupDb")?.addEventListener("click", async () => {
       const rutaDestino = document.getElementById("rutaBackup").value.trim();
       if (!rutaDestino) return;
-      await runAction(async () => {
-        await tauriInvoke("crear_backup", { rutaDestino });
-        await cargarBackups();
-      }, { okMsg: "Backup DB creado.", errMsg: "Error creando backup DB", targetId: "backupEstado" });
+      try {
+        const creado = await runAction(
+          async () => {
+            const ruta = await tauriInvoke("crear_backup", { rutaDestino });
+            await cargarBackups();
+            return ruta;
+          },
+          { errMsg: "Error creando backup DB", targetId: "backupEstado" }
+        );
+        setFieldMsg("backupEstado", `Backup creado en ${creado}`, false);
+      } catch {
+        /* el error ya se ha mostrado */
+      }
     });
 
     document.getElementById("btnCrearBackupZip")?.addEventListener("click", async () => {
       const rutaZip = document.getElementById("rutaBackup").value.trim();
       if (!rutaZip) return;
-      await runAction(async () => {
-        await tauriInvoke("crear_backup_zip_con_db", {
-          rutaZip,
-          directorioActasRef: configActual?.directorio_actas_pdf || "actas_asamblea",
-          actas: actasCache,
-          comunicados: comunicadosCache,
-        });
-        await cargarBackups();
-      }, { okMsg: "Backup ZIP creado.", errMsg: "Error creando backup ZIP", targetId: "backupEstado" });
+      try {
+        const creado = await runAction(
+          async () => {
+            const res = await tauriInvoke("crear_backup_zip_con_db", {
+              rutaZip,
+              directorioActasRef: configActual?.directorio_actas_pdf || "actas_asamblea",
+              actas: actasCache,
+              comunicados: comunicadosCache,
+            });
+            await cargarBackups();
+            return res;
+          },
+          { errMsg: "Error creando backup ZIP", targetId: "backupEstado" }
+        );
+        setFieldMsg(
+          "backupEstado",
+          `ZIP creado en ${creado?.ruta_zip} (${creado?.pdfs_incluidos ?? 0} PDF adjuntos).`,
+          false
+        );
+      } catch {
+        /* el error ya se ha mostrado */
+      }
     });
 
     document.getElementById("btnRestaurarBackup")?.addEventListener("click", async () => {

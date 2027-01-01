@@ -1110,8 +1110,7 @@ fn listar_backups(
 #[tauri::command]
 fn crear_backup(state: State<'_, DbState>, ruta_destino: String) -> Result<String, String> {
     let db = lock_db(&state)?;
-    db.crear_backup(&ruta_destino)?;
-    Ok(ruta_destino)
+    db.crear_backup(&ruta_destino)
 }
 
 #[tauri::command]
@@ -1143,54 +1142,112 @@ fn crear_backup_zip_con_db(
         }
     }
 
-    let _ = db.crear_backup(
-        &std::env::temp_dir()
-            .join(format!("snap_asociacion_{}.db", std::process::id()))
-            .to_string_lossy(),
-    );
-    let snap_db = std::env::temp_dir().join(format!("snap_asociacion_{}.db", std::process::id()));
-    let db_bytes = fs::read(&snap_db)
-        .or_else(|_| fs::read(db.db_path()))
-        .map_err(|e| format!("Error leyendo DB para ZIP: {}", e))?;
+    // Copia consistente de la base de datos en un fichero provisional.
+    let snap_db = std::env::temp_dir().join(format!(
+        "snap_asociacion_{}_{}.db",
+        std::process::id(),
+        chrono::Utc::now().timestamp_millis()
+    ));
+    db.crear_backup(&snap_db.to_string_lossy())?;
+    // (La copia se hace en la ruta provisional de arriba; se lee y se borra.)
+    let db_bytes = match fs::read(&snap_db) {
+        Ok(bytes) => bytes,
+        Err(e) => {
+            let _ = fs::remove_file(&snap_db);
+            return Err(format!("Error leyendo la copia de la base de datos: {}", e));
+        }
+    };
     let _ = fs::remove_file(&snap_db);
 
-    let file = fs::File::create(&destino).map_err(|e| format!("Error creando ZIP: {}", e))?;
-    let mut zip = ZipWriter::new(file);
-    let opts = SimpleFileOptions::default();
+    // El ZIP se escribe primero en un fichero provisional: si algo falla, el
+    // backup anterior no queda a medias.
+    let nombre_zip = destino
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("backup.zip");
+    let provisional = match destino.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p.join(format!(
+            "{}.zip_tmp_{}",
+            nombre_zip,
+            chrono::Utc::now().timestamp_millis()
+        )),
+        _ => PathBuf::from(format!("{}.zip_tmp", nombre_zip)),
+    };
 
-    zip.start_file("asociacion.db", opts)
-        .map_err(|e| format!("Error añadiendo asociacion.db al ZIP: {}", e))?;
-    zip.write_all(&db_bytes)
-        .map_err(|e| format!("Error escribiendo asociacion.db en ZIP: {}", e))?;
+    let resultado_zip = (|| -> Result<usize, String> {
+        let file = fs::File::create(&provisional)
+            .map_err(|e| format!("No se pudo crear el ZIP: {}", e))?;
+        let mut zip = ZipWriter::new(file);
+        let opts = SimpleFileOptions::default();
 
-    let mut pdfs_incluidos = 0usize;
-    for a in &actas {
-        if let Some(ruta_pdf) = a.pdf_ruta.as_deref().filter(|s| !s.trim().is_empty()) {
-            let p = Path::new(ruta_pdf);
-            if p.exists() && p.is_file() {
-                if let Ok(bytes) = fs::read(p) {
-                    let nombre = p.file_name().and_then(|n| n.to_str()).unwrap_or("acta.pdf");
-                    let entry_name =
-                        format!("{}/{}", directorio_actas_ref.trim_matches('/'), nombre);
-                    if zip.start_file(entry_name, opts).is_ok() {
-                        let _ = zip.write_all(&bytes);
-                        pdfs_incluidos += 1;
+        zip.start_file("asociacion.db", opts)
+            .map_err(|e| format!("Error añadiendo asociacion.db al ZIP: {}", e))?;
+        zip.write_all(&db_bytes)
+            .map_err(|e| format!("Error escribiendo asociacion.db en el ZIP: {}", e))?;
+
+        // Carpeta de las actas dentro del ZIP, sin permitir rutas raras.
+        let carpeta_actas: String = directorio_actas_ref
+            .trim()
+            .trim_matches('/')
+            .split('/')
+            .filter(|p| !p.is_empty() && *p != "..")
+            .collect::<Vec<_>>()
+            .join("/");
+        let carpeta_actas = if carpeta_actas.is_empty() {
+            "actas".to_string()
+        } else {
+            carpeta_actas
+        };
+
+        let mut pdfs_incluidos = 0usize;
+        for a in &actas {
+            if let Some(ruta_pdf) = a.pdf_ruta.as_deref().filter(|s| !s.trim().is_empty()) {
+                let p = Path::new(ruta_pdf);
+                if p.is_file() {
+                    if let Ok(bytes) = fs::read(p) {
+                        let nombre = p.file_name().and_then(|n| n.to_str()).unwrap_or("acta.pdf");
+                        let entry_name = format!("{}/{}", carpeta_actas, nombre);
+                        if zip.start_file(entry_name, opts).is_ok() {
+                            let _ = zip.write_all(&bytes);
+                            pdfs_incluidos += 1;
+                        }
                     }
                 }
             }
         }
-    }
 
-    let resumen_json = serde_json::to_string_pretty(&serde_json::json!({
-        "actas": actas.len(),
-        "comunicados": comunicados.len(),
-        "directorio_actas_ref": directorio_actas_ref,
-    }))
-    .unwrap_or_default();
-    let _ = zip.start_file("resumen.json", opts);
-    let _ = zip.write_all(resumen_json.as_bytes());
-    zip.finish()
-        .map_err(|e| format!("Error cerrando ZIP: {}", e))?;
+        let resumen_json = serde_json::to_string_pretty(&serde_json::json!({
+            "aplicacion": "Gestión de Asociación",
+            "version": env!("CARGO_PKG_VERSION"),
+            "fecha": chrono::Utc::now().to_rfc3339(),
+            "actas": actas.len(),
+            "comunicados": comunicados.len(),
+            "directorio_actas_ref": carpeta_actas,
+            "pdfs_incluidos": pdfs_incluidos,
+        }))
+        .unwrap_or_default();
+        zip.start_file("resumen.json", opts)
+            .map_err(|e| format!("Error añadiendo resumen.json al ZIP: {}", e))?;
+        zip.write_all(resumen_json.as_bytes())
+            .map_err(|e| format!("Error escribiendo resumen.json: {}", e))?;
+
+        zip.finish()
+            .map_err(|e| format!("Error cerrando el ZIP: {}", e))?;
+        Ok(pdfs_incluidos)
+    })();
+
+    let pdfs_incluidos = match resultado_zip {
+        Ok(pdfs) => pdfs,
+        Err(e) => {
+            let _ = fs::remove_file(&provisional);
+            return Err(e);
+        }
+    };
+
+    fs::rename(&provisional, &destino).map_err(|e| {
+        let _ = fs::remove_file(&provisional);
+        format!("No se pudo colocar el ZIP de backup: {}", e)
+    })?;
 
     Ok(BackupZipResultado {
         ruta_zip: destino.to_string_lossy().to_string(),

@@ -246,6 +246,20 @@ fn ficheros_auxiliares_de_la_base(db_path: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
+/// Nombre de un fichero provisional en la misma carpeta que `destino` (en la
+/// misma carpeta es donde `fs::rename` sustituye un fichero de golpe).
+fn ruta_provisional(destino: &Path, prefijo: &str) -> PathBuf {
+    let nombre = destino
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("asociacion.db");
+    let provisional = format!("{}.{}_{}", nombre, prefijo, Utc::now().timestamp_millis());
+    match destino.parent() {
+        Some(padre) if !padre.as_os_str().is_empty() => padre.join(provisional),
+        _ => PathBuf::from(provisional),
+    }
+}
+
 impl Database {
     /// Abre (o crea, si no existe) la base de datos dentro de `base_dir`.
     pub fn new_in_dir(base_dir: PathBuf) -> Result<Self, rusqlite::Error> {
@@ -1676,7 +1690,9 @@ impl Database {
         })
     }
 
-    pub fn crear_backup(&self, ruta_destino: &str) -> Result<(), String> {
+    /// Copia la base de datos a `ruta_destino` (si es un nombre suelto se guarda
+    /// en la carpeta de backups) y devuelve la ruta final utilizada.
+    pub fn crear_backup(&self, ruta_destino: &str) -> Result<String, String> {
         let trimmed = ruta_destino.trim();
         if trimmed.is_empty() {
             return Err("La ruta de destino del backup está vacía".to_string());
@@ -1690,12 +1706,19 @@ impl Database {
         {
             destino = self.backups_dir().join(destino);
         }
-        if destino.exists() {
-            if destino.is_dir() {
-                return Err("La ruta de destino es una carpeta, indica un fichero .db".to_string());
-            }
-            fs::remove_file(&destino)
-                .map_err(|e| format!("No se pudo reemplazar el fichero existente: {}", e))?;
+        if destino.is_dir() {
+            return Err("La ruta de destino es una carpeta, indica un fichero .db".to_string());
+        }
+        if !destino
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.eq_ignore_ascii_case("db"))
+            .unwrap_or(false)
+        {
+            return Err(format!(
+                "El fichero de backup debe terminar en .db: {}",
+                destino.display()
+            ));
         }
         if let Some(parent) = destino.parent() {
             if !parent.as_os_str().is_empty() {
@@ -1703,13 +1726,38 @@ impl Database {
                     .map_err(|e| format!("No se pudo crear el directorio de backup: {}", e))?;
             }
         }
-        let _ = self.conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
-        let escaped = destino.to_string_lossy().replace('\'', "''");
-        let sql = format!("VACUUM INTO '{}'", escaped);
-        self.conn
-            .execute_batch(&sql)
-            .map_err(|e| format!("Error ejecutando VACUUM INTO: {}", e))?;
-        Ok(())
+
+        // Primero se escriben los datos en un fichero provisional y al final se
+        // coloca en su sitio: si algo falla (disco lleno, ruta sin permisos...) el
+        // backup anterior sigue intacto.
+        let temporal = ruta_provisional(&destino, "backup_tmp");
+        let _ = fs::remove_file(&temporal);
+        let resultado = (|| -> Result<(), String> {
+            self.conn
+                .execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
+                .map_err(|e| format!("Error consolidando la base de datos: {}", e))?;
+            // `VACUUM INTO` copia la base de datos sin bloquear el uso del programa.
+            let mut stmt = self
+                .conn
+                .prepare_cached("VACUUM INTO ?1")
+                .map_err(|e| format!("Error preparando la copia: {}", e))?;
+            stmt.execute(params![temporal.to_string_lossy().as_ref()])
+                .map_err(|e| format!("Error creando el backup: {}", e))?;
+            Ok(())
+        })();
+        match resultado {
+            Ok(()) => {
+                fs::rename(&temporal, &destino).map_err(|e| {
+                    let _ = fs::remove_file(&temporal);
+                    format!("No se pudo colocar el fichero de backup: {}", e)
+                })?;
+                Ok(destino.to_string_lossy().to_string())
+            }
+            Err(e) => {
+                let _ = fs::remove_file(&temporal);
+                Err(e)
+            }
+        }
     }
 
     pub fn listar_backups(
@@ -1815,6 +1863,12 @@ impl Database {
             .and_then(|e| e.to_str())
             .unwrap_or("")
             .to_lowercase();
+        if ext != "zip" && ext != "db" {
+            return Err(format!(
+                "El backup debe ser un fichero .db o .zip: {}",
+                ruta_origen
+            ));
+        }
 
         let (origen_db, temp_extraido) = if ext == "zip" {
             let file = File::open(&origen)
@@ -1863,13 +1917,13 @@ impl Database {
             return Err(format!("El backup falló integrity_check: {}", integrity));
         }
 
-        let _ = self.conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
         let destino = self.db_path();
         if let Some(parent) = destino.parent() {
             fs::create_dir_all(parent)
                 .map_err(|e| format!("No se pudo crear el directorio de datos: {}", e))?;
         }
 
+        // Copia de la base actual por si la restauración se tuerce a mitad de camino.
         let pre_backup = destino.with_extension(format!(
             "pre_restore_{}.bak",
             Utc::now().format("%Y%m%d_%H%M%S")
@@ -1878,15 +1932,67 @@ impl Database {
             let _ = fs::copy(&destino, &pre_backup);
         }
 
-        let copy_res = fs::copy(&origen_db, &destino);
+        // Se copia a un fichero provisional de la misma carpeta y después se
+        // sustituye de golpe, con la base ya cerrada: así una copia interrumpida
+        // (disco lleno, programa caído) no puede dejar la base inservible.
+        let temporal = ruta_provisional(&destino, "restore_tmp");
+        let _ = fs::remove_file(&temporal);
+        let copia = fs::copy(&origen_db, &temporal);
         if let Some(t) = temp_extraido {
             let _ = fs::remove_file(t);
         }
-        copy_res.map_err(|e| format!("Error al copiar el fichero de backup: {}", e))?;
+        copia.map_err(|e| {
+            let _ = fs::remove_file(&temporal);
+            format!("Error al copiar el fichero de backup: {}", e)
+        })?;
 
-        let conn = Connection::open(&destino)
-            .map_err(|e| format!("Error al reabrir la base de datos: {}", e))?;
-        self.conn = conn;
+        // Cerrar la conexión antes de tocar el fichero (soltar la conexión
+        // anterior abriendo una provisional en memoria).
+        self.conn = Connection::open_in_memory()
+            .map_err(|e| format!("Error cerrando la base de datos: {}", e))?;
+        for auxiliar in ficheros_auxiliares_de_la_base(&destino) {
+            let _ = fs::remove_file(&auxiliar);
+        }
+
+        if let Err(e) = fs::rename(&temporal, &destino) {
+            let _ = fs::remove_file(&temporal);
+            self.conn = Connection::open(&destino)
+                .map_err(|e2| format!("Error reabriendo la base de datos: {}", e2))?;
+            configurar_conexion(&self.conn, &destino);
+            return Err(format!("No se pudo sustituir la base de datos: {}", e));
+        }
+
+        let abierta = Connection::open(&destino).map(|conn| {
+            configurar_conexion(&conn, &destino);
+            conn
+        });
+        self.conn = match abierta {
+            Ok(conn) => conn,
+            Err(e) => {
+                // La base restaurada no se puede abrir: recuperamos la copia previa.
+                let _ = fs::remove_file(&destino);
+                for auxiliar in ficheros_auxiliares_de_la_base(&destino) {
+                    let _ = fs::remove_file(&auxiliar);
+                }
+                if pre_backup.exists() {
+                    let _ = fs::rename(&pre_backup, &destino);
+                }
+                self.conn = Connection::open(&destino).map_err(|e2| {
+                    format!(
+                        "Error al restaurar ({}); no se pudo recuperar la base anterior, que está en {}: {}",
+                        e,
+                        pre_backup.display(),
+                        e2
+                    )
+                })?;
+                configurar_conexion(&self.conn, &destino);
+                return Err(format!(
+                    "La base de datos restaurada no se pudo abrir; se ha recuperado la anterior (copia en {})",
+                    pre_backup.display()
+                ));
+            }
+        };
+
         self.init_schema()
             .map_err(|e| format!("Error al verificar el esquema: {}", e))?;
         Ok(())
@@ -4559,5 +4665,70 @@ mod pruebas {
             )
             .is_err());
         let _ = pendiente_nueva;
+    }
+
+    /// Carpeta temporal solo para una prueba, con nombre único.
+    fn carpeta_temporal(nombre: &str) -> PathBuf {
+        let nanos = Utc::now().timestamp_nanos_opt().unwrap_or(0);
+        let ruta = std::env::temp_dir().join(format!(
+            "gestion_asociacion_{}_{}_{}",
+            std::process::id(),
+            nombre,
+            nanos
+        ));
+        fs::create_dir_all(&ruta).unwrap();
+        ruta
+    }
+
+    #[test]
+    fn una_copia_se_guarda_y_se_puede_restaurar() {
+        let dir = carpeta_temporal("copia_ok");
+        let mut db = Database::new_in_dir(dir.clone()).unwrap();
+        db.insert_socio(&socio("Ana", 20.0, 1)).unwrap();
+
+        let copia = db.crear_backup("copia.db").unwrap();
+        assert!(Path::new(&copia).is_file(), "la copia debe existir");
+
+        // Datos nuevos que no están en la copia.
+        db.insert_socio(&socio("Luis", 30.0, 1)).unwrap();
+        assert_eq!(db.list_socios().unwrap().len(), 2);
+
+        db.restaurar_backup(&copia).unwrap();
+        let socios = db.list_socios().unwrap();
+        assert_eq!(socios.len(), 1, "se recupera el estado de la copia");
+        assert_eq!(socios[0].nombre, "Ana");
+
+        // Y el programa sigue pudiendo escribir en la base restaurada.
+        db.insert_socio(&socio("Luis", 30.0, 1)).unwrap();
+        assert_eq!(db.list_socios().unwrap().len(), 2);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn una_copia_con_nombre_incorrecto_se_rechaza() {
+        let dir = carpeta_temporal("copia_nombre");
+        let db = Database::new_in_dir(dir.clone()).unwrap();
+        assert!(db.crear_backup("").is_err());
+        assert!(db.crear_backup("copia.txt").is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn una_copia_estropeada_no_destruye_los_datos() {
+        let dir = carpeta_temporal("copia_mala");
+        let mut db = Database::new_in_dir(dir.clone()).unwrap();
+        db.insert_socio(&socio("Ana", 20.0, 1)).unwrap();
+
+        let mala = dir.join("mala.db");
+        fs::write(&mala, "esto no es una base de datos").unwrap();
+        assert!(db.restaurar_backup(&mala.to_string_lossy()).is_err());
+        assert!(db.restaurar_backup("/ruta/que/no/existe.db").is_err());
+
+        assert_eq!(
+            db.list_socios().unwrap().len(),
+            1,
+            "los datos no se han tocado"
+        );
+        let _ = fs::remove_dir_all(&dir);
     }
 }
