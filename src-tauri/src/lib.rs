@@ -10,10 +10,10 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::Mutex;
 use tauri::Manager;
 use tauri::State;
+use tauri_plugin_opener::OpenerExt;
 use zip::write::SimpleFileOptions;
 use zip::ZipWriter;
 
@@ -29,35 +29,6 @@ pub struct DbState {
     pub aviso_datos: Option<String>,
     pub directorio_datos: PathBuf,
 }
-
-const SUBVENCIONES_BRIDGE_JS: &str = r#"
-(() => {
-  const invokeCmd = (cmd, args) => {
-    const invoke =
-      window.__TAURI__?.core?.invoke ??
-      window.__TAURI_INTERNALS__?.invoke;
-    if (!invoke) {
-      return Promise.reject("Tauri invoke no disponible en este contexto");
-    }
-    return invoke(cmd, args);
-  };
-
-  window.subvencionesBridge = {
-    update: (subvencion) => invokeCmd("update_subvencion", { subvencion }),
-    remove: (subvencionId) => invokeCmd("delete_subvencion", { subvencionId }),
-    removeDocumento: (documentoId) =>
-      invokeCmd("delete_subvencion_documento", { documentoId }),
-    removeImputacion: (imputacionId) =>
-      invokeCmd("delete_subvencion_imputacion", { imputacionId }),
-    generarInforme: (formato = "html", rutaSalida = null) =>
-      invokeCmd("generar_informe", {
-        tipo: "subvenciones",
-        formato,
-        rutaSalida,
-      }),
-  };
-})();
-"#;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InformeGenerado {
@@ -118,15 +89,18 @@ fn decode_base64_archivo(b64: &str) -> Result<Vec<u8>, String> {
         .map_err(|e| format!("Error decodificando archivo base64: {}", e))
 }
 
-/// Caracteres que no pueden aparecer en una ruta que se vaya a pasar al visor del
-/// sistema: en Windows la orden se interpreta con `cmd`, y una comilla o un salto
-/// de línea en el nombre del fichero cambiaría lo que se ejecuta.
+/// Caracteres que no deben aparecer en la ruta de un documento: los nombres de
+/// los ficheros los escribe la asociación, y un salto de línea o una comilla
+/// suelen ser señal de un valor mal formado.
 fn ruta_apta_para_abrir(ruta: &Path) -> bool {
     let texto = ruta.to_string_lossy();
     !texto.trim().is_empty() && !texto.contains('"') && !texto.chars().any(|c| c.is_control())
 }
 
-fn abrir_en_sistema(ruta: &Path) -> Result<(), String> {
+/// Abre un fichero con el programa que el sistema tenga asignado a ese tipo.
+/// Se hace con el complemento `opener` de Tauri: no se monta una orden de
+/// consola, así que el nombre del fichero no puede cambiar lo que se ejecuta.
+fn abrir_en_sistema(app: &tauri::AppHandle, ruta: &Path) -> Result<(), String> {
     if !ruta.exists() {
         return Err(format!("El archivo no existe: {}", ruta.display()));
     }
@@ -137,22 +111,9 @@ fn abrir_en_sistema(ruta: &Path) -> Result<(), String> {
         ));
     }
 
-    #[cfg(target_os = "windows")]
-    let status = Command::new("cmd")
-        .args(["/C", "start", "", &ruta.to_string_lossy()])
-        .status();
-
-    #[cfg(target_os = "macos")]
-    let status = Command::new("open").arg(ruta).status();
-
-    #[cfg(all(unix, not(target_os = "macos")))]
-    let status = Command::new("xdg-open").arg(ruta).status();
-
-    match status {
-        Ok(s) if s.success() => Ok(()),
-        Ok(s) => Err(format!("El visor del sistema devolvió estado {}", s)),
-        Err(e) => Err(format!("No se pudo lanzar el visor del sistema: {}", e)),
-    }
+    app.opener()
+        .open_path(ruta.to_string_lossy().to_string(), None::<&str>)
+        .map_err(|e| format!("No se pudo abrir {}: {}", ruta.display(), e))
 }
 
 // ============================================================================
@@ -511,15 +472,23 @@ fn insert_comunicado(
 }
 
 #[tauri::command]
-fn abrir_archivo_sistema(state: State<'_, DbState>, ruta_archivo: String) -> Result<(), String> {
+fn abrir_archivo_sistema(
+    app: tauri::AppHandle,
+    state: State<'_, DbState>,
+    ruta_archivo: String,
+) -> Result<(), String> {
     let ruta = ruta_de_documento(&state, &ruta_archivo)?;
-    abrir_en_sistema(&ruta)
+    abrir_en_sistema(&app, &ruta)
 }
 
 #[tauri::command]
-fn abrir_ruta(state: State<'_, DbState>, ruta: String) -> Result<(), String> {
+fn abrir_ruta(
+    app: tauri::AppHandle,
+    state: State<'_, DbState>,
+    ruta: String,
+) -> Result<(), String> {
     let ruta = ruta_de_documento(&state, &ruta)?;
-    abrir_en_sistema(&ruta)
+    abrir_en_sistema(&app, &ruta)
 }
 
 /// Resuelve una ruta de documento dentro del área de datos de la aplicación.
@@ -770,11 +739,7 @@ fn generar_informe(
         let cfg = db
             .get_configuracion()
             .map_err(|e| format!("Error leyendo configuración: {}", e))?;
-        let base_dir = db
-            .db_path()
-            .parent()
-            .map(|p| p.to_path_buf())
-            .unwrap_or_else(|| PathBuf::from("."));
+        let base_dir = db.base_dir().to_path_buf();
 
         let texto = match tipo_limpio.as_str() {
             "socios" => {
@@ -1395,11 +1360,9 @@ fn diagnostico(state: State<'_, DbState>) -> Result<Diagnostico, String> {
 pub fn run() {
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             app.manage(estado_inicial(app.handle()));
-            if let Some(win) = app.get_webview_window("main") {
-                let _ = win.eval(SUBVENCIONES_BRIDGE_JS);
-            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

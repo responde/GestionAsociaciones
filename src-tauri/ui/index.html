@@ -977,27 +977,17 @@
       throw new Error("Tauri invoke no disponible");
     }
 
+    // Llamadas que usan las pantallas de subvenciones. Se resuelven aquí mismo,
+    // sin que el programa tenga que escribir código en la página.
     const subvBridge = {
-      update: (subvencion) =>
-        window.subvencionesBridge?.update
-          ? window.subvencionesBridge.update(subvencion)
-          : tauriInvoke("update_subvencion", { subvencion }),
-      remove: (subvencionId) =>
-        window.subvencionesBridge?.remove
-          ? window.subvencionesBridge.remove(subvencionId)
-          : tauriInvoke("delete_subvencion", { subvencionId }),
+      update: (subvencion) => tauriInvoke("update_subvencion", { subvencion }),
+      remove: (subvencionId) => tauriInvoke("delete_subvencion", { subvencionId }),
       removeDocumento: (documentoId) =>
-        window.subvencionesBridge?.removeDocumento
-          ? window.subvencionesBridge.removeDocumento(documentoId)
-          : tauriInvoke("delete_subvencion_documento", { documentoId }),
+        tauriInvoke("delete_subvencion_documento", { documentoId }),
       removeImputacion: (imputacionId) =>
-        window.subvencionesBridge?.removeImputacion
-          ? window.subvencionesBridge.removeImputacion(imputacionId)
-          : tauriInvoke("delete_subvencion_imputacion", { imputacionId }),
+        tauriInvoke("delete_subvencion_imputacion", { imputacionId }),
       generarInforme: (formato = "html", rutaSalida = null) =>
-        window.subvencionesBridge?.generarInforme
-          ? window.subvencionesBridge.generarInforme(formato, rutaSalida)
-          : tauriInvoke("generar_informe", { tipo: "subvenciones", formato, rutaSalida }),
+        tauriInvoke("generar_informe", { tipo: "subvenciones", formato, rutaSalida }),
     };
 
     async function cargarDiagnostico() {

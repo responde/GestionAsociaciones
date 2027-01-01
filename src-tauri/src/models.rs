@@ -137,19 +137,6 @@ fn default_dias_aviso_subvencion() -> i32 {
     15
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub enum EstadoSubvencion {
-    Borrador,
-    Presentada,
-    Subsanacion,
-    Concedida,
-    Denegada,
-    EnEjecucion,
-    Justificada,
-    Cobrada,
-    Reintegrada,
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Subvencion {
     pub id: i64,
@@ -343,36 +330,6 @@ impl Default for SocioEstado {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SocioHistorialEstado {
-    pub id: i64,
-    pub socio_id: i64,
-    pub estado_anterior: Option<String>,
-    pub estado_nuevo: String,
-    pub motivo: Option<String>,
-    pub fecha: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ResumenMorosidadSocio {
-    pub socio_id: i64,
-    pub cuotas_pendientes: i64,
-    pub deuda_total: f64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Familiar {
-    pub id: i64,
-    pub socio_id: i64,
-    pub nombre: String,
-    pub apellido1: String,
-    pub apellido2: String,
-    pub relacion: String,
-    pub dni: Option<String>,
-    pub fecha_nacimiento: Option<String>,
-    pub activo: bool,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Cuota {
     pub id: i64,
     pub socio_id: i64,
@@ -508,26 +465,6 @@ pub struct EjecucionProyecto {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ResumenAnual {
-    pub anio: String,
-    pub ingresos_partidas: f64,
-    pub gastos_partidas: f64,
-    pub cuotas_cobradas: f64,
-    pub resultado_neto: f64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ParticipanteProyecto {
-    pub id: i64,
-    pub proyecto_id: i64,
-    pub persona_id: i64,
-    pub nombre: String,
-    pub es_socio: bool,
-    pub rol: String,
-    pub aportacion: f64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Activo {
     pub id: i64,
     pub nombre: String,
@@ -589,24 +526,6 @@ pub struct InstanciaOrganismo {
     pub expediente_ref: Option<String>,
     #[serde(default)]
     pub etiquetas: Vec<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct EtiquetaInstancia {
-    pub id: i64,
-    pub nombre: String,
-    pub color: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct InstanciaEvento {
-    pub id: i64,
-    pub instancia_id: i64,
-    pub fecha: String,
-    pub tipo: String,
-    pub resumen: String,
-    pub ruta_adjunto_pdf: Option<String>,
-    pub creado_en: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

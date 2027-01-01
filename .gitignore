@@ -1,16 +1,18 @@
-# Rust y Tauri
+# Compilación de Rust y Tauri
 target/
 **/target/
 **/*.rs.bk
 *.pdb
 
-# Archivos locales de aplicación / datos / backups / PDFs generados
+# Datos de la asociación y documentos generados
 asociacion.db
-asociacion.db-wal
-asociacion.db-shm
 **/asociacion.db
+asociacion.db-wal
 **/asociacion.db-wal
+asociacion.db-shm
 **/asociacion.db-shm
+error_arranque.log
+**/error_arranque.log
 backups/
 **/backups/
 actas_asamblea/
@@ -19,16 +21,20 @@ instancias_organismos/
 **/instancias_organismos/
 configuracion_asociacion/
 **/configuracion_asociacion/
+informes/
+**/informes/
+recibos/
+**/recibos/
+memorias_subvenciones/
+**/memorias_subvenciones/
 
-# Dependencias y temporales de frontend / sistema
-node_modules/
-dist/
+# Ficheros temporales del editor y del sistema
+~$*
+*~
+*.tmp
 .DS_Store
 Thumbs.db
 
-src-tauri/informes/
-src-tauri/~$*
-
-# Archivos generados en tiempo de ejecuci�n por Tauri
-src-tauri/memorias_subvenciones/
-src-tauri/recibos/
+# Dependencias y sobras del frontend
+node_modules/
+dist/
