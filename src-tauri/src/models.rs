@@ -1,5 +1,104 @@
 use serde::{Deserialize, Serialize};
 
+/// Escapa los valores que se escriben dentro de un informe HTML (socios,
+/// conceptos, nombres de fichero...) para que no estropeen la tabla ni permitan
+/// código suelto en la página.
+pub fn escape_html(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;")
+}
+
+/// Estado de la cuota tal y como se guarda en la base de datos.
+pub fn estado_cuota_sql(estado: &EstadoCuota) -> &'static str {
+    match estado {
+        EstadoCuota::Pendiente => "Pendiente",
+        EstadoCuota::Pagada => "Pagada",
+        EstadoCuota::Atrasada => "Atrasada",
+    }
+}
+
+/// Estado del socio tal y como se guarda en la base de datos.
+pub fn estado_socio_sql(estado: &SocioEstado) -> &'static str {
+    match estado {
+        SocioEstado::Activo => "Activo",
+        SocioEstado::Inactivo => "Inactivo",
+        SocioEstado::Suspension => "Suspension",
+    }
+}
+
+/// Forma de pago tal y como se guarda en la base de datos.
+pub fn forma_pago_sql(forma: &FormaPago) -> &'static str {
+    match forma {
+        FormaPago::Efectivo => "Efectivo",
+        FormaPago::Transferencia => "Transferencia",
+        FormaPago::Bizum => "Bizum",
+        FormaPago::Tarjeta => "Tarjeta",
+    }
+}
+
+/// Lee un estado de cuota guardado en la base de datos. Si el valor no es
+/// conocido se devuelve `None` y el llamador decide el valor por defecto, de
+/// forma que un texto raro no pase desapercibido.
+pub fn estado_cuota_desde_texto(texto: &str) -> Option<EstadoCuota> {
+    match texto {
+        "Pendiente" => Some(EstadoCuota::Pendiente),
+        "Pagada" => Some(EstadoCuota::Pagada),
+        "Atrasada" => Some(EstadoCuota::Atrasada),
+        _ => None,
+    }
+}
+
+/// Lee una forma de pago guardada en la base de datos.
+pub fn forma_pago_desde_texto(texto: &str) -> Option<FormaPago> {
+    match texto {
+        "Efectivo" => Some(FormaPago::Efectivo),
+        "Transferencia" => Some(FormaPago::Transferencia),
+        "Bizum" => Some(FormaPago::Bizum),
+        "Tarjeta" => Some(FormaPago::Tarjeta),
+        _ => None,
+    }
+}
+
+/// Estado del socio guardado en la base de datos.
+pub fn estado_socio_desde_texto(texto: &str) -> Option<SocioEstado> {
+    match texto {
+        "Activo" => Some(SocioEstado::Activo),
+        "Inactivo" => Some(SocioEstado::Inactivo),
+        "Suspension" | "Suspended" => Some(SocioEstado::Suspension),
+        _ => None,
+    }
+}
+
+/// Convierte un texto de la base de datos en un estado de cuota, avisando por
+/// consola si el valor no es conocido y usando `por_defecto`.
+pub fn estado_cuota_de_bd(texto: &str, por_defecto: EstadoCuota, contexto: &str) -> EstadoCuota {
+    estado_cuota_desde_texto(texto).unwrap_or_else(|| {
+        eprintln!(
+            "[gestión de asociación] Valor de estado de cuota desconocido en {}: '{}'.",
+            contexto, texto
+        );
+        por_defecto
+    })
+}
+
+/// Igual que `estado_cuota_de_bd` pero para la forma de pago. Acepta `NULL`
+/// (cuotas antiguas sin forma de pago) y avisa cuando el texto no es conocido.
+pub fn forma_pago_de_bd(texto: Option<&str>, por_defecto: FormaPago, contexto: &str) -> FormaPago {
+    match texto {
+        None => por_defecto,
+        Some(valor) => forma_pago_desde_texto(valor).unwrap_or_else(|| {
+            eprintln!(
+                "[gestión de asociación] Valor de forma de pago desconocido en {}: '{}'.",
+                contexto, valor
+            );
+            por_defecto
+        }),
+    }
+}
+
 fn default_periodicidad_cuota() -> u8 {
     1
 }
@@ -195,6 +294,28 @@ pub enum SocioEstado {
     Activo,
     Inactivo,
     Suspension,
+}
+
+impl Socio {
+    /// Periodicidad guardada en la base de datos: 1 mensual, 2 semestral y
+    /// 3 anual. Cualquier otro valor se toma como mensual.
+    pub fn periodicidad_cuota_normalizada(&self) -> u8 {
+        match self.periodicidad_cuota {
+            2 => 2,
+            3 => 3,
+            _ => 1,
+        }
+    }
+
+    /// Si en `mes` (1-12) corresponde pasar la cuota de este socio: cada mes en
+    /// la mensual, enero y julio en la semestral y solo enero en la anual.
+    pub fn le_toca_cuota_en_mes(&self, mes: u32) -> bool {
+        match self.periodicidad_cuota_normalizada() {
+            2 => mes == 1 || mes == 7,
+            3 => mes == 1,
+            _ => true,
+        }
+    }
 }
 
 impl Default for SocioEstado {

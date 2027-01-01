@@ -137,13 +137,6 @@ fn abrir_en_sistema(ruta: &Path) -> Result<(), String> {
     }
 }
 
-fn escape_html(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-}
-
 fn estado_socio_str(estado: &SocioEstado) -> &'static str {
     match estado {
         SocioEstado::Activo => "Activo",
@@ -245,61 +238,7 @@ fn generar_cuotas_mensuales(
     ano: u32,
 ) -> Result<usize, String> {
     let db = lock_db(&state)?;
-    let socios = db
-        .list_socios()
-        .map_err(|e| format!("Error leyendo socios: {}", e))?;
-    let cuotas_existentes = db
-        .list_cuotas(None)
-        .map_err(|e| format!("Error leyendo cuotas: {}", e))?;
-
-    let mut creadas = 0usize;
-    for s in socios {
-        if s.estado != SocioEstado::Activo || s.cuota_mensual <= 0.0 {
-            continue;
-        }
-        let multiplicador = match s.periodicidad_cuota {
-            2 => {
-                if mes != 1 && mes != 7 {
-                    continue;
-                }
-                1.0
-            }
-            3 => {
-                if mes != 1 {
-                    continue;
-                }
-                1.0
-            }
-            _ => 1.0,
-        };
-
-        let existe = cuotas_existentes
-            .iter()
-            .any(|c| c.socio_id == s.id && c.mes == mes && c.año == ano);
-        if existe {
-            continue;
-        }
-
-        let cuota = Cuota {
-            id: 0,
-            socio_id: s.id,
-            socio_nombre: format!("{}, {}", s.apellidos, s.nombre),
-            importe: s.cuota_mensual * multiplicador,
-            mes,
-            año: ano,
-            fecha_pago: None,
-            estado: EstadoCuota::Pendiente,
-            referencia_bancaria: None,
-            forma_pago: FormaPago::Transferencia,
-            numero_recibo: None,
-            fecha_emision_recibo: None,
-            ruta_recibo_pdf: None,
-        };
-        db.insert_cuota(&cuota)
-            .map_err(|e| format!("Error creando cuota: {}", e))?;
-        creadas += 1;
-    }
-    Ok(creadas)
+    db.crear_cuotas_periodo(mes, ano)
 }
 
 #[tauri::command]
@@ -407,8 +346,10 @@ fn asignar_socio_movimiento_bancario(
     guardar_alias: bool,
 ) -> Result<(), String> {
     let db = lock_db(&state)?;
-    db.asignar_socio_movimiento_bancario(movimiento_id, socio_id, guardar_alias)
-        .map_err(|e| format!("Error asignando socio al movimiento: {}", e))
+    db.en_transaccion(|| {
+        db.asignar_socio_movimiento_bancario(movimiento_id, socio_id, guardar_alias)
+            .map_err(|e| format!("Error asignando socio al movimiento: {}", e))
+    })
 }
 
 #[tauri::command]
@@ -418,8 +359,10 @@ fn marcar_movimiento_ignorado(
     ignorar: bool,
 ) -> Result<(), String> {
     let db = lock_db(&state)?;
-    db.marcar_movimiento_ignorado(movimiento_id, ignorar)
-        .map_err(|e| format!("Error actualizando estado del movimiento: {}", e))
+    db.en_transaccion(|| {
+        db.marcar_movimiento_ignorado(movimiento_id, ignorar)
+            .map_err(|e| format!("Error actualizando estado del movimiento: {}", e))
+    })
 }
 
 #[tauri::command]
@@ -440,7 +383,11 @@ fn conciliar_movimiento_con_cuota(
     guardar_alias: bool,
 ) -> Result<i64, String> {
     let db = lock_db(&state)?;
-    db.conciliar_movimiento_con_cuota(movimiento_id, socio_id, cuota_id, guardar_alias)
+    // Varios cambios (cuota, apunte contable, movimiento y alias) juntos: si uno
+    // falla, no se guarda ninguno.
+    db.en_transaccion(|| {
+        db.conciliar_movimiento_con_cuota(movimiento_id, socio_id, cuota_id, guardar_alias)
+    })
 }
 
 #[tauri::command]
@@ -519,7 +466,7 @@ fn insert_instancia(
         .map(decode_base64_archivo)
         .transpose()?;
     let db = lock_db(&state)?;
-    db.insert_instancia(&instancia, pdf_bytes.as_deref())
+    db.en_transaccion(|| db.insert_instancia(&instancia, pdf_bytes.as_deref()))
 }
 
 #[tauri::command]
@@ -668,7 +615,7 @@ fn insert_subvencion(
     subvencion: Subvencion,
 ) -> Result<Subvencion, String> {
     let db = lock_db(&state)?;
-    db.insert_subvencion(&subvencion)
+    db.en_transaccion(|| db.insert_subvencion(&subvencion))
 }
 
 #[tauri::command]
@@ -742,7 +689,7 @@ fn upsert_subvencion_documento(
     documento: SubvencionDocumento,
 ) -> Result<(), String> {
     let db = lock_db(&state)?;
-    db.upsert_subvencion_documento(&documento)
+    db.en_transaccion(|| db.upsert_subvencion_documento(&documento))
 }
 
 #[tauri::command]

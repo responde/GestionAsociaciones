@@ -146,13 +146,6 @@ fn ensure_column(
     Ok(())
 }
 
-fn escape_html(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-}
-
 pub fn parsear_norma43(contenido: &str) -> Vec<MovimientoNorma43Draft> {
     let mut movs: Vec<MovimientoNorma43Draft> = Vec::new();
 
@@ -215,13 +208,65 @@ pub fn parsear_norma43(contenido: &str) -> Vec<MovimientoNorma43Draft> {
     movs
 }
 
+/// Ajustes que se aplican al abrir la base de datos:
+///
+/// * modo WAL: si el equipo se apaga de golpe se pierden menos cambios y la base
+///   de datos se bloquea menos tiempo. A cambio aparecen los ficheros
+///   `asociacion.db-wal` y `asociacion.db-shm` junto a la base de datos: no hay
+///   que borrarlos con la aplicación abierta y hay que tenerlos en cuenta al
+///   copiar o restaurar la base de datos.
+/// * claves foráneas: sin esto SQLite admite apuntes que apuntan a un socio o a
+///   una cuota inexistente, y luego los totales salen mal.
+fn configurar_conexion(conn: &Connection, db_path: &Path) {
+    if let Err(e) = conn.pragma_update(None, "journal_mode", "WAL") {
+        eprintln!(
+            "[gestión de asociación] No se ha podido activar el modo WAL en {} ({}).",
+            db_path.display(),
+            e
+        );
+    }
+    if let Err(e) = conn.pragma_update(None, "foreign_keys", "ON") {
+        eprintln!(
+            "[gestión de asociación] No se han podido activar las claves foráneas en {} ({}).",
+            db_path.display(),
+            e
+        );
+    }
+}
+
+/// Ficheros que SQLite crea junto a la base de datos en modo WAL.
+fn ficheros_auxiliares_de_la_base(db_path: &Path) -> Vec<PathBuf> {
+    ["-wal", "-shm"]
+        .iter()
+        .map(|sufijo| {
+            let mut ruta = db_path.as_os_str().to_os_string();
+            ruta.push(sufijo);
+            PathBuf::from(ruta)
+        })
+        .collect()
+}
+
 impl Database {
     /// Abre (o crea, si no existe) la base de datos dentro de `base_dir`.
     pub fn new_in_dir(base_dir: PathBuf) -> Result<Self, rusqlite::Error> {
         let _ = fs::create_dir_all(&base_dir);
         let db_path = base_dir.join(crate::rutas::ARCHIVO_BD);
         let conn = Connection::open(&db_path)?;
+        configurar_conexion(&conn, &db_path);
         let mut db = Database { conn, base_dir };
+        db.init_schema()?;
+        Ok(db)
+    }
+
+    /// Base de datos en memoria con el esquema completo, solo para pruebas.
+    #[cfg(test)]
+    pub(crate) fn nueva_para_pruebas() -> Result<Self, rusqlite::Error> {
+        let conn = Connection::open_in_memory()?;
+        configurar_conexion(&conn, Path::new(":memoria:"));
+        let mut db = Database {
+            conn,
+            base_dir: PathBuf::from("."),
+        };
         db.init_schema()?;
         Ok(db)
     }
@@ -239,6 +284,43 @@ impl Database {
     /// Directorio donde viven la base de datos y los documentos.
     pub fn base_dir(&self) -> &Path {
         self.base_dir.as_path()
+    }
+
+    /// Ejecuta `f` con las escrituras agrupadas en una transacción (usa
+    /// `SAVEPOINT`, así se puede anidar). Si `f` devuelve un error se deshace todo
+    /// lo que haya escrito: así no quedan, por ejemplo, cuotas pagadas sin su
+    /// apunte contable o socios sin su fila en el historial.
+    pub(crate) fn en_transaccion<T, E, F>(&self, f: F) -> Result<T, E>
+    where
+        F: FnOnce() -> Result<T, E>,
+    {
+        if let Err(e) = self.conn.execute_batch("SAVEPOINT gestion_asociacion") {
+            // Sin transacción seguimos trabajando igual; solo perdemos la garantía
+            // de deshacer los cambios a medias.
+            eprintln!(
+                "[gestión de asociación] No se ha podido iniciar la transacción: {}",
+                e
+            );
+            return f();
+        }
+        match f() {
+            Ok(valor) => {
+                if let Err(e) = self.conn.execute_batch("RELEASE gestion_asociacion") {
+                    eprintln!("[gestión de asociación] No se ha podido confirmar: {}", e);
+                }
+                Ok(valor)
+            }
+            Err(error) => {
+                if let Err(e) = self
+                    .conn
+                    .execute_batch("ROLLBACK TRANSACTION TO SAVEPOINT gestion_asociacion;")
+                {
+                    eprintln!("[gestión de asociación] No se ha podido deshacer: {}", e);
+                }
+                let _ = self.conn.execute_batch("RELEASE gestion_asociacion;");
+                Err(error)
+            }
+        }
     }
 
     pub fn db_path(&self) -> PathBuf {
@@ -415,6 +497,7 @@ impl Database {
         self.run_migrations_v030()?;
         self.run_migrations_v050()?;
         self.run_migrations_v060()?;
+        self.run_migrations_v069()?;
         Ok(())
     }
 
@@ -848,6 +931,120 @@ impl Database {
                 ON subvencion_imputaciones(subvencion_id, justificado);
             ",
         )?;
+        Ok(())
+    }
+
+    /// v0.6.9: una cuota por socio, mes y año + índices de las consultas más
+    /// habituales.
+    ///
+    /// Sin esa restricción el generador de cuotas podía crear varias cuotas del
+    /// mismo socio para el mismo mes (por ejemplo lanzándolo dos veces), y cada
+    /// duplicado inflaba los totales de cuotas y de contabilidad.
+    fn run_migrations_v069(&self) -> Result<(), rusqlite::Error> {
+        if table_exists(&self.conn, "cuotas")? {
+            self.eliminar_cuotas_duplicadas()?;
+            self.conn.execute_batch(
+                "
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_cuotas_socio_periodo
+                    ON cuotas(socio_id, mes, año);
+                CREATE INDEX IF NOT EXISTS idx_cuotas_estado_periodo
+                    ON cuotas(estado, año, mes);
+                CREATE INDEX IF NOT EXISTS idx_cuotas_socio
+                    ON cuotas(socio_id);
+                ",
+            )?;
+        }
+
+        if table_exists(&self.conn, "movimientos_bancarios")? {
+            self.conn.execute_batch(
+                "
+                CREATE INDEX IF NOT EXISTS idx_movimientos_cuota
+                    ON movimientos_bancarios(cuota_id);
+                CREATE INDEX IF NOT EXISTS idx_movimientos_estado
+                    ON movimientos_bancarios(estado_conciliacion);
+                CREATE INDEX IF NOT EXISTS idx_movimientos_fecha
+                    ON movimientos_bancarios(fecha);
+                ",
+            )?;
+        }
+
+        if table_exists(&self.conn, "partidas")? {
+            self.conn.execute_batch(
+                "
+                CREATE INDEX IF NOT EXISTS idx_partidas_fecha
+                    ON partidas(fecha);
+                CREATE INDEX IF NOT EXISTS idx_partidas_referencia
+                    ON partidas(referencia);
+                ",
+            )?;
+        }
+
+        Ok(())
+    }
+
+    /// Deja una sola cuota por socio, mes y año. Se conserva la pagada o la que
+    /// ya tiene recibo y, si todas están pendientes, la más antigua. Los
+    /// movimientos del banco que apuntaban a las duplicadas se reubican en la
+    /// cuota que se conserva, para no dejar referencias colgando.
+    fn eliminar_cuotas_duplicadas(&self) -> Result<(), rusqlite::Error> {
+        let grupos_duplicados: i64 = self.conn.query_row(
+            "SELECT COUNT(*) FROM (
+                SELECT socio_id, mes, año
+                FROM cuotas
+                GROUP BY socio_id, mes, año
+                HAVING COUNT(*) > 1
+             )",
+            params![],
+            |row| row.get(0),
+        )?;
+        if grupos_duplicados == 0 {
+            return Ok(());
+        }
+
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute_batch(
+            "
+            CREATE TEMP TABLE IF NOT EXISTS cuotas_repetidas (
+                id INTEGER PRIMARY KEY,
+                conservar INTEGER NOT NULL
+            );
+            DELETE FROM cuotas_repetidas;
+            INSERT INTO cuotas_repetidas (id, conservar)
+            SELECT id, conservar FROM (
+                SELECT id,
+                       FIRST_VALUE(id) OVER (
+                           PARTITION BY socio_id, mes, año
+                           ORDER BY (estado = 'Pagada') DESC,
+                                    (numero_recibo IS NOT NULL) DESC,
+                                    (fecha_pago IS NOT NULL) DESC,
+                                    id ASC
+                       ) AS conservar
+                FROM cuotas
+             )
+             WHERE id <> conservar;
+             ",
+        )?;
+        tx.execute(
+            "UPDATE movimientos_bancarios
+                SET cuota_id = (
+                    SELECT conservar
+                    FROM cuotas_repetidas
+                    WHERE id = movimientos_bancarios.cuota_id
+                )
+              WHERE cuota_id IN (SELECT id FROM cuotas_repetidas)",
+            params![],
+        )?;
+        let eliminadas = tx.execute(
+            "DELETE FROM cuotas WHERE id IN (SELECT id FROM cuotas_repetidas)",
+            [],
+        )?;
+        tx.execute("DROP TABLE cuotas_repetidas", params![])?;
+        tx.commit()?;
+
+        eprintln!(
+            "[gestión de asociación] Se han eliminado {} cuotas duplicadas del mismo socio, mes y año.",
+            eliminadas
+        );
         Ok(())
     }
 
@@ -1455,26 +1652,28 @@ impl Database {
     }
 
     pub fn asignar_numero_recibo(&self, ejercicio: i32) -> Result<String, rusqlite::Error> {
-        let tx = self.conn.unchecked_transaction()?;
-        tx.execute(
-            "INSERT INTO contadores_recibos (ejercicio, ultimo_numero)
-             VALUES (?1, 0)
-             ON CONFLICT(ejercicio) DO NOTHING",
-            params![ejercicio],
-        )?;
-        tx.execute(
-            "UPDATE contadores_recibos
-             SET ultimo_numero = ultimo_numero + 1
-             WHERE ejercicio = ?1",
-            params![ejercicio],
-        )?;
-        let numero: i64 = tx.query_row(
-            "SELECT ultimo_numero FROM contadores_recibos WHERE ejercicio = ?1",
-            params![ejercicio],
-            |row| row.get(0),
-        )?;
-        tx.commit()?;
-        Ok(format!("REC-{}-{:04}", ejercicio, numero))
+        // Con `SAVEPOINT` (en lugar de `BEGIN`) se puede llamar desde otra
+        // operación que ya esté dentro de una transacción, como la conciliación.
+        self.en_transaccion(|| {
+            self.conn.execute(
+                "INSERT INTO contadores_recibos (ejercicio, ultimo_numero)
+                 VALUES (?1, 0)
+                 ON CONFLICT(ejercicio) DO NOTHING",
+                params![ejercicio],
+            )?;
+            self.conn.execute(
+                "UPDATE contadores_recibos
+                 SET ultimo_numero = ultimo_numero + 1
+                 WHERE ejercicio = ?1",
+                params![ejercicio],
+            )?;
+            let numero: i64 = self.conn.query_row(
+                "SELECT ultimo_numero FROM contadores_recibos WHERE ejercicio = ?1",
+                params![ejercicio],
+                |row| row.get(0),
+            )?;
+            Ok(format!("REC-{}-{:04}", ejercicio, numero))
+        })
     }
 
     pub fn crear_backup(&self, ruta_destino: &str) -> Result<(), String> {
@@ -1833,16 +2032,9 @@ impl Database {
     }
 
     pub fn insert_socio(&self, socio: &Socio) -> Result<(), rusqlite::Error> {
-        let periodicidad = match socio.periodicidad_cuota {
-            2 => 2,
-            3 => 3,
-            _ => 1,
-        };
-        let estado_str = match socio.estado {
-            SocioEstado::Activo => "Activo",
-            SocioEstado::Inactivo => "Inactivo",
-            SocioEstado::Suspension => "Suspension",
-        };
+        let periodicidad = socio.periodicidad_cuota_normalizada();
+        let estado_str = estado_socio_sql(&socio.estado);
+        self.en_transaccion(|| {
         self.conn.execute(
             "INSERT INTO socios (
                 nombre, apellidos, dni, email, telefono, direccion, fecha_alta, fecha_baja,
@@ -1868,7 +2060,8 @@ impl Database {
             ],
         )?;
         let id = self.conn.last_insert_rowid();
-        let _ = self.conn.execute(
+        // El historial forma parte del alta: si no se guarda, tampoco el socio.
+        self.conn.execute(
             "INSERT INTO socio_historial_estados (socio_id, estado_anterior, estado_nuevo, motivo, fecha)
              VALUES (?1, NULL, ?2, ?3, ?4)",
             params![
@@ -1877,8 +2070,9 @@ impl Database {
                 clean_opt_option_string(&socio.motivo_estado),
                 socio.fecha_alta.trim()
             ],
-        );
+        )?;
         Ok(())
+        })
     }
 
     pub fn list_socios(&self) -> Result<Vec<Socio>, rusqlite::Error> {
@@ -1902,11 +2096,13 @@ impl Database {
                 cuota_mensual: row.get(9)?,
                 periodicidad_cuota: row.get::<_, u8>(10).unwrap_or(1),
                 es_familia: row.get(11)?,
-                estado: match row.get::<_, String>(12)?.as_str() {
-                    "Activo" => SocioEstado::Activo,
-                    "Inactivo" => SocioEstado::Inactivo,
-                    _ => SocioEstado::Suspension,
-                },
+                estado: estado_socio_desde_texto(&row.get::<_, String>(12)?).unwrap_or_else(|| {
+                    eprintln!(
+                        "[gestión de asociación] Valor de estado de socio desconocido en socios: '{}'.",
+                        row.get::<_, String>(12).unwrap_or_default()
+                    );
+                    SocioEstado::Suspension
+                }),
                 motivo_estado: row.get(13)?,
                 rgpd_consentimiento_fecha: row.get(14)?,
                 rgpd_version: row.get(15)?,
@@ -1920,16 +2116,8 @@ impl Database {
             return Err("ID de socio no válido para editar".to_string());
         }
 
-        let periodicidad = match socio.periodicidad_cuota {
-            2 => 2,
-            3 => 3,
-            _ => 1,
-        };
-        let estado_str = match socio.estado {
-            SocioEstado::Activo => "Activo",
-            SocioEstado::Inactivo => "Inactivo",
-            SocioEstado::Suspension => "Suspension",
-        };
+        let periodicidad = socio.periodicidad_cuota_normalizada();
+        let estado_str = estado_socio_sql(&socio.estado);
 
         let estado_anterior: String = self
             .conn
@@ -1945,6 +2133,7 @@ impl Database {
         let rgpd_fecha_limpia = clean_opt_option_string(&socio.rgpd_consentimiento_fecha);
         let rgpd_ver_limpia = clean_opt_option_string(&socio.rgpd_version);
 
+        self.en_transaccion(|| {
         self.conn
             .execute(
                 "UPDATE socios SET
@@ -1997,25 +2186,18 @@ impl Database {
         }
 
         Ok(())
+        })
     }
 
+    /// Guarda la cuota. Si ya existe una cuota del mismo socio para el mismo mes
+    /// y año no hace nada (la restricción `idx_cuotas_socio_periodo` lo evita).
     pub fn insert_cuota(&self, cuota: &Cuota) -> Result<(), rusqlite::Error> {
-        let estado_str = match cuota.estado {
-            EstadoCuota::Pendiente => "Pendiente",
-            EstadoCuota::Pagada => "Pagada",
-            EstadoCuota::Atrasada => "Atrasada",
-        };
-        let forma_str = match cuota.forma_pago {
-            FormaPago::Efectivo => "Efectivo",
-            FormaPago::Transferencia => "Transferencia",
-            FormaPago::Bizum => "Bizum",
-            FormaPago::Tarjeta => "Tarjeta",
-        };
         self.conn.execute(
             "INSERT INTO cuotas (
                 socio_id, socio_nombre, importe, mes, año, fecha_pago, estado,
                 referencia_bancaria, forma_pago, numero_recibo, fecha_emision_recibo, ruta_recibo_pdf
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+             ON CONFLICT(socio_id, mes, año) DO NOTHING",
             params![
                 cuota.socio_id,
                 cuota.socio_nombre,
@@ -2023,15 +2205,76 @@ impl Database {
                 cuota.mes,
                 cuota.año,
                 cuota.fecha_pago,
-                estado_str,
+                estado_cuota_sql(&cuota.estado),
                 cuota.referencia_bancaria,
-                forma_str,
+                forma_pago_sql(&cuota.forma_pago),
                 cuota.numero_recibo,
                 cuota.fecha_emision_recibo,
                 cuota.ruta_recibo_pdf,
             ],
         )?;
         Ok(())
+    }
+
+    /// Crea en una sola transacción las cuotas que corresponden a los socios
+    /// activos en `mes`/`ano`. Devuelve cuántas se han creado.
+    ///
+    /// Se comprueba al insertar (no leyendo las cuotas de antes), así lanzar el
+    /// generador dos veces seguidas no crea duplicados.
+    pub fn crear_cuotas_periodo(&self, mes: u32, ano: u32) -> Result<usize, String> {
+        if !(1..=12).contains(&mes) {
+            return Err(format!("El mes {} no es válido.", mes));
+        }
+        if self
+            .is_ejercicio_cerrado(ano as i32)
+            .map_err(|e| format!("Error comprobando el cierre del ejercicio: {}", e))?
+        {
+            return Err(format!(
+                "El ejercicio {} está cerrado; no se pueden generar cuotas de ese año.",
+                ano
+            ));
+        }
+
+        let socios = self
+            .list_socios()
+            .map_err(|e| format!("Error leyendo socios: {}", e))?;
+
+        let tx = self
+            .conn
+            .unchecked_transaction()
+            .map_err(|e| format!("Error iniciando la creación de cuotas: {}", e))?;
+
+        let mut creadas = 0usize;
+        for s in socios {
+            if s.estado != SocioEstado::Activo || s.cuota_mensual <= 0.0 {
+                continue;
+            }
+            if !s.le_toca_cuota_en_mes(mes) {
+                continue;
+            }
+
+            let creadas_aqui = tx
+                .execute(
+                    "INSERT INTO cuotas (
+                        socio_id, socio_nombre, importe, mes, año, fecha_pago, estado,
+                        referencia_bancaria, forma_pago, numero_recibo, fecha_emision_recibo, ruta_recibo_pdf
+                     ) VALUES (?1, ?2, ?3, ?4, ?5, NULL, 'Pendiente', NULL, 'Transferencia', NULL, NULL, NULL)
+                     ON CONFLICT(socio_id, mes, año) DO NOTHING",
+                    params![
+                        s.id,
+                        format!("{}, {}", s.apellidos, s.nombre),
+                        s.cuota_mensual,
+                        mes,
+                        ano
+                    ],
+                )
+                .map_err(|e| format!("Error creando la cuota de {}: {}", s.nombre, e))?;
+            creadas += creadas_aqui;
+        }
+
+        tx.commit()
+            .map_err(|e| format!("Error confirmando la creación de cuotas: {}", e))?;
+        Ok(creadas)
     }
 
     pub fn registrar_informe_emitido(
@@ -2085,18 +2328,17 @@ impl Database {
                 mes: row.get(4)?,
                 año: row.get(5)?,
                 fecha_pago: row.get(6)?,
-                estado: match row.get::<_, String>(7)?.as_str() {
-                    "Pagada" => EstadoCuota::Pagada,
-                    "Atrasada" => EstadoCuota::Atrasada,
-                    _ => EstadoCuota::Pendiente,
-                },
+                estado: estado_cuota_de_bd(
+                    &row.get::<_, String>(7)?,
+                    EstadoCuota::Pendiente,
+                    "cuotas",
+                ),
                 referencia_bancaria: row.get(8)?,
-                forma_pago: match row.get::<_, String>(9)?.as_str() {
-                    "Efectivo" => FormaPago::Efectivo,
-                    "Bizum" => FormaPago::Bizum,
-                    "Tarjeta" => FormaPago::Tarjeta,
-                    _ => FormaPago::Transferencia,
-                },
+                forma_pago: forma_pago_de_bd(
+                    row.get::<_, Option<String>>(9)?.as_deref(),
+                    FormaPago::Transferencia,
+                    "cuotas",
+                ),
                 numero_recibo: row.get(10)?,
                 fecha_emision_recibo: row.get(11)?,
                 ruta_recibo_pdf: row.get(12)?,
@@ -2272,18 +2514,17 @@ impl Database {
                 mes: row.get(4)?,
                 año: row.get(5)?,
                 fecha_pago: row.get(6)?,
-                estado: match row.get::<_, String>(7)?.as_str() {
-                    "Pagada" => EstadoCuota::Pagada,
-                    "Atrasada" => EstadoCuota::Atrasada,
-                    _ => EstadoCuota::Pendiente,
-                },
+                estado: estado_cuota_de_bd(
+                    &row.get::<_, String>(7)?,
+                    EstadoCuota::Pendiente,
+                    "cuotas",
+                ),
                 referencia_bancaria: row.get(8)?,
-                forma_pago: match row.get::<_, String>(9)?.as_str() {
-                    "Efectivo" => FormaPago::Efectivo,
-                    "Bizum" => FormaPago::Bizum,
-                    "Tarjeta" => FormaPago::Tarjeta,
-                    _ => FormaPago::Transferencia,
-                },
+                forma_pago: forma_pago_de_bd(
+                    row.get::<_, Option<String>>(9)?.as_deref(),
+                    FormaPago::Transferencia,
+                    "cuotas",
+                ),
                 numero_recibo: row.get(10)?,
                 fecha_emision_recibo: row.get(11)?,
                 ruta_recibo_pdf: row.get(12)?,
@@ -4138,3 +4379,185 @@ CREATE TABLE IF NOT EXISTS tramites_municipales (
     FOREIGN KEY (actividad_id) REFERENCES actividades(id) ON DELETE CASCADE
 );
 "#;
+
+// ============================================================================
+// Pruebas
+// ============================================================================
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    /// Socio sencillo para las pruebas de cuota.
+    fn socio(nombre: &str, cuota_mensual: f64, periodicidad: u8) -> Socio {
+        Socio {
+            id: 0,
+            nombre: nombre.to_string(),
+            apellidos: "Apellidos".to_string(),
+            dni: String::new(),
+            email: String::new(),
+            telefono: String::new(),
+            direccion: String::new(),
+            fecha_alta: "2027-01-01".to_string(),
+            fecha_baja: None,
+            cuota_mensual,
+            periodicidad_cuota: periodicidad,
+            es_familia: false,
+            estado: SocioEstado::Activo,
+            motivo_estado: None,
+            rgpd_consentimiento_fecha: None,
+            rgpd_version: None,
+        }
+    }
+
+    fn id_socio(db: &Database, nombre: &str) -> i64 {
+        db.list_socios()
+            .unwrap()
+            .into_iter()
+            .find(|s| s.nombre == nombre)
+            .map(|s| s.id)
+            .expect("el socio debería existir")
+    }
+
+    fn insertar_cuota(
+        db: &Database,
+        socio_id: i64,
+        mes: u32,
+        ano: u32,
+        importe: f64,
+        estado: &str,
+        numero_recibo: Option<&str>,
+    ) -> i64 {
+        db.conn
+            .execute(
+                "INSERT INTO cuotas (socio_id, socio_nombre, importe, mes, año, estado, numero_recibo)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![socio_id, "Apellidos, ", importe, mes, ano, estado, numero_recibo],
+            )
+            .unwrap();
+        db.conn.last_insert_rowid()
+    }
+
+    #[test]
+    fn cuotas_del_periodo_solo_para_socios_activos() {
+        let db = Database::nueva_para_pruebas().unwrap();
+        db.insert_socio(&socio("Ana", 20.0, 1)).unwrap();
+        db.insert_socio(&socio("Luis", 0.0, 1)).unwrap();
+
+        assert_eq!(db.crear_cuotas_periodo(1, 2027).unwrap(), 1);
+
+        let cuotas = db.list_cuotas(None).unwrap();
+        assert_eq!(cuotas.len(), 1);
+        assert_eq!(cuotas[0].importe, 20.0);
+        assert_eq!(cuotas[0].mes, 1);
+        assert_eq!(cuotas[0].año, 2027);
+    }
+
+    #[test]
+    fn generar_cuotas_dos_veces_no_crea_duplicados() {
+        let db = Database::nueva_para_pruebas().unwrap();
+        db.insert_socio(&socio("Ana", 20.0, 1)).unwrap();
+
+        assert_eq!(db.crear_cuotas_periodo(2, 2027).unwrap(), 1);
+        // Segunda vez: no crea nada y no deja dos cuotas del mismo mes.
+        assert_eq!(db.crear_cuotas_periodo(2, 2027).unwrap(), 0);
+        assert_eq!(db.list_cuotas(None).unwrap().len(), 1);
+
+        // Aunque se intente a mano por otro camino.
+        let socio_id = id_socio(&db, "Ana");
+        let cuota = Cuota {
+            id: 0,
+            socio_id,
+            socio_nombre: "Apellidos, Ana".to_string(),
+            importe: 20.0,
+            mes: 2,
+            año: 2027,
+            fecha_pago: None,
+            estado: EstadoCuota::Pendiente,
+            referencia_bancaria: None,
+            forma_pago: FormaPago::Transferencia,
+            numero_recibo: None,
+            fecha_emision_recibo: None,
+            ruta_recibo_pdf: None,
+        };
+        db.insert_cuota(&cuota).unwrap();
+        assert_eq!(db.list_cuotas(None).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn la_semestral_solo_toca_en_enero_y_julio() {
+        let db = Database::nueva_para_pruebas().unwrap();
+        db.insert_socio(&socio("Ana", 60.0, 2)).unwrap();
+
+        assert_eq!(db.crear_cuotas_periodo(3, 2027).unwrap(), 0);
+        assert_eq!(db.crear_cuotas_periodo(7, 2027).unwrap(), 1);
+        assert_eq!(db.crear_cuotas_periodo(1, 2028).unwrap(), 1);
+    }
+
+    #[test]
+    fn un_mes_invalido_se_reporta_como_error() {
+        let db = Database::nueva_para_pruebas().unwrap();
+        assert!(db.crear_cuotas_periodo(13, 2027).is_err());
+    }
+
+    /// Simula una base de datos anterior a la 0.6.9, donde sí podían existir
+    /// varias cuotas del mismo socio y mes.
+    #[test]
+    fn las_cuotas_repetidas_de_antes_se_unifican_sin_perder_el_movimiento() {
+        let db = Database::nueva_para_pruebas().unwrap();
+        db.insert_socio(&socio("Ana", 20.0, 1)).unwrap();
+        db.conn
+            .execute_batch("DROP INDEX idx_cuotas_socio_periodo;")
+            .unwrap();
+
+        let socio_id = id_socio(&db, "Ana");
+        let pendiente_vieja = insertar_cuota(&db, socio_id, 1, 2027, 20.0, "Pendiente", None);
+        let pagada = insertar_cuota(
+            &db,
+            socio_id,
+            1,
+            2027,
+            20.0,
+            "Pagada",
+            Some("REC-2027-0001"),
+        );
+        let pendiente_nueva = insertar_cuota(&db, socio_id, 1, 2027, 20.0, "Pendiente", None);
+
+        db.conn
+            .execute(
+                "INSERT INTO movimientos_bancarios (fecha, concepto, importe, tipo, cuota_id)
+                 VALUES ('2027-01-05', 'Cuota Ana', 20.0, 'ingreso', ?1)",
+                params![pendiente_vieja],
+            )
+            .unwrap();
+
+        db.run_migrations_v069().unwrap();
+
+        let cuotas = db.list_cuotas(None).unwrap();
+        assert_eq!(cuotas.len(), 1, "debe quedar una sola cuota del mes");
+        assert_eq!(cuotas[0].id, pagada, "se conserva la cuota pagada");
+        assert_eq!(cuotas[0].numero_recibo.as_deref(), Some("REC-2027-0001"));
+
+        // El movimiento del banco sigue apuntando a la cuota que queda.
+        let cuota_del_movimiento: i64 = db
+            .conn
+            .query_row(
+                "SELECT cuota_id FROM movimientos_bancarios WHERE fecha = '2027-01-05'",
+                params![],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(cuota_del_movimiento, pagada);
+
+        // Y a partir de ahora el índice único impide repetir el fallo.
+        assert!(db
+            .conn
+            .execute(
+                "INSERT INTO cuotas (socio_id, socio_nombre, importe, mes, año, estado)
+                 VALUES (?1, 'Ana', 20.0, 1, 2027, 'Pendiente')",
+                params![socio_id],
+            )
+            .is_err());
+        let _ = pendiente_nueva;
+    }
+}
