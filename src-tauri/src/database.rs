@@ -1,5 +1,5 @@
 use crate::*;
-use chrono::{DateTime, Local, NaiveDate, Utc};
+use chrono::{DateTime, Datelike, Local, NaiveDate, Utc};
 use rusqlite::{params, Connection};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
@@ -134,6 +134,24 @@ fn fecha_a_iso(texto: &str) -> Option<String> {
         }
     }
     None
+}
+
+/// Año al que pertenece una fecha escrita en cualquiera de los formatos que
+/// entiende el programa. Antes se tomaba lo primero de la cadena, así que una
+/// fecha al estilo `05/01/2027` daba como ejercicio el día (5).
+fn anio_de_fecha(texto: &str) -> Option<i32> {
+    if let Some(iso) = fecha_a_iso(texto) {
+        return iso.get(..4).and_then(|a| a.parse::<i32>().ok());
+    }
+    texto
+        .split('-')
+        .next()
+        .and_then(|a| a.trim().parse::<i32>().ok())
+}
+
+/// Año en curso, para el caso de una fecha de fecha que no se pueda leer.
+fn anio_actual() -> i32 {
+    Local::now().date_naive().year()
 }
 
 /// Lee un importe escrito como lo dan los bancos españoles: `1.234,56`, `12,5`,
@@ -428,10 +446,7 @@ impl Database {
     }
 
     fn extraer_ejercicio_iso(fecha: &str) -> Option<i32> {
-        fecha
-            .split('-')
-            .next()
-            .and_then(|y| y.trim().parse::<i32>().ok())
+        anio_de_fecha(fecha)
     }
 
     pub fn is_ejercicio_cerrado(&self, ejercicio: i32) -> Result<bool, String> {
@@ -2611,8 +2626,7 @@ impl Database {
 
         let ejercicio = fecha_pago
             .as_deref()
-            .and_then(|f| f.split('-').next())
-            .and_then(|y| y.trim().parse::<i32>().ok())
+            .and_then(|f| Self::extraer_ejercicio_iso(f))
             .unwrap_or(ano);
 
         let numero_recibo = match clean_opt_option_string(&numero_recibo_opt) {
@@ -2739,17 +2753,20 @@ impl Database {
     }
 
     pub fn pagar_cuota(&self, cuota_id: i64, fecha_pago: &str) -> Result<(), String> {
-        let anio_pago: i32 = fecha_pago
-            .split('-')
-            .next()
-            .and_then(|s| s.trim().parse::<i32>().ok())
-            .unwrap_or_else(|| {
-                Local::now()
-                    .format("%Y")
-                    .to_string()
-                    .parse()
-                    .unwrap_or(2026)
-            });
+        // La fecha puede llegar como `2027-01-05` o como `05/01/2027`; se guarda
+        // siempre en el formato del programa para que el cierre y los informes
+        // encuentren el cobro y su asiento.
+        let fecha_pago = if fecha_pago.trim().is_empty() {
+            Local::now().date_naive().to_string()
+        } else {
+            fecha_a_iso(fecha_pago).ok_or_else(|| {
+                format!(
+                    "La fecha de pago «{}» no se entiende; use AAAA-MM-DD (por ejemplo, 2027-01-05).",
+                    fecha_pago.trim()
+                )
+            })?
+        };
+        let anio_pago: i32 = Self::extraer_ejercicio_iso(&fecha_pago).unwrap_or_else(anio_actual);
 
         if self.is_ejercicio_cerrado(anio_pago)? {
             return Err(format!(
@@ -3341,17 +3358,7 @@ impl Database {
             )
             .map_err(|e| format!("Movimiento no encontrado: {}", e))?;
 
-        let anio_pago: i32 = fecha_mov
-            .split('-')
-            .next()
-            .and_then(|s| s.trim().parse::<i32>().ok())
-            .unwrap_or_else(|| {
-                Local::now()
-                    .format("%Y")
-                    .to_string()
-                    .parse()
-                    .unwrap_or(2026)
-            });
+        let anio_pago: i32 = Self::extraer_ejercicio_iso(&fecha_mov).unwrap_or_else(anio_actual);
 
         if self.is_ejercicio_cerrado(anio_pago)? {
             return Err(format!(
@@ -3689,13 +3696,9 @@ impl Database {
         };
         let estado_limpio =
             clean_opt_string(&instancia.estado).unwrap_or_else(|| "Presentada".to_string());
-        let ejercicio_calc = instancia.ejercicio.or_else(|| {
-            instancia
-                .fecha_envio
-                .split('-')
-                .next()
-                .and_then(|s| s.trim().parse::<i32>().ok())
-        });
+        let ejercicio_calc = instancia
+            .ejercicio
+            .or_else(|| Self::extraer_ejercicio_iso(&instancia.fecha_envio));
         let expediente_limpio = clean_opt_option_string(&instancia.expediente_ref);
         self.conn
             .execute(
@@ -4937,5 +4940,58 @@ mod pruebas {
         let conceptos: Vec<&str> = movimientos.iter().map(|m| m.concepto.as_str()).collect();
         assert!(conceptos.contains(&"Cuota de Ana; en efectivo"));
         assert!(conceptos.contains(&"Cuota de Luis;\nmensual"));
+    }
+
+    #[test]
+    fn el_ejercicio_de_una_fecha_se_lee_aunque_esté_al_revés() {
+        assert_eq!(Database::extraer_ejercicio_iso("2027-01-05"), Some(2027));
+        assert_eq!(Database::extraer_ejercicio_iso("05/01/2027"), Some(2027));
+        assert_eq!(Database::extraer_ejercicio_iso("31-12-2026"), Some(2026));
+        // Una cadena suelta no debe inventarse un ejercicio.
+        assert_eq!(Database::extraer_ejercicio_iso("mañana"), None);
+    }
+
+    #[test]
+    fn el_pago_de_una_cuota_guarda_la_fecha_al_formato_del_programa() {
+        let db = Database::nueva_para_pruebas().unwrap();
+        db.insert_socio(&socio("Ana", 20.0, 1)).unwrap();
+        let cuota_id = insertar_cuota(&db, id_socio(&db, "Ana"), 1, 2027, 20.0, "Pendiente", None);
+
+        db.pagar_cuota(cuota_id, "05/01/2027").unwrap();
+
+        let pagadas = db.list_cuotas(Some("pagada")).unwrap();
+        assert_eq!(pagadas.len(), 1);
+        assert_eq!(pagadas[0].fecha_pago.as_deref(), Some("2027-01-05"));
+        // El número de recibo se saca del ejercicio de la fecha, no del día.
+        assert_eq!(pagadas[0].numero_recibo.as_deref(), Some("REC-2027-0001"));
+
+        // Y el asiento automático del cobro lleva esa misma fecha.
+        let fecha_asiento: String = db
+            .conn
+            .query_row(
+                "SELECT fecha FROM partidas WHERE referencia = ?1",
+                params![format!("CUOTA-{}", cuota_id)],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(fecha_asiento, "2027-01-05");
+    }
+
+    #[test]
+    fn una_fecha_de_pago_que_no_se_entiende_se_avisa_en_lugar_de_guardarla() {
+        let db = Database::nueva_para_pruebas().unwrap();
+        db.insert_socio(&socio("Ana", 20.0, 1)).unwrap();
+        let cuota_id = insertar_cuota(&db, id_socio(&db, "Ana"), 1, 2027, 20.0, "Pendiente", None);
+
+        let error = db.pagar_cuota(cuota_id, "el mes que viene").unwrap_err();
+        assert!(
+            error.contains("no se entiende"),
+            "aviso recibido: {}",
+            error
+        );
+        assert!(
+            db.list_cuotas(Some("pagada")).unwrap().is_empty(),
+            "la cuota no debería haberse cobrado"
+        );
     }
 }
