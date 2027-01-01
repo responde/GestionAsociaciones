@@ -616,7 +616,10 @@ b(
 # ---------------------------------------------------------------------------
 h1("9. Compilar, probar y publicar")
 h2("Requisitos")
-b("Rust estable (edición 2021) y las dependencias de sistema de Tauri 2 (WebView2 en Windows).")
+b(
+    "Rust estable (edición 2021) y las dependencias de sistema de Tauri 2: WebView2 en Windows y "
+    "WebKitGTK 4.1 con GTK 3 en Linux (libwebkit2gtk-4.1-dev y libgtk-3-dev)."
+)
 b(
     "No hace falta Node para la aplicación: el frente es estático. Sí hace falta la CLI de Tauri "
     "para `tauri dev` y `tauri build`; no está entre las dependencias del crate, se instala aparte "
@@ -629,7 +632,39 @@ co(
     "cargo test                  # pruebas de reglas de negocio\n"
     "cargo clippy --all-targets  # sin avisos en 0.6.9\n"
     "cargo tauri dev             # desarrollo, con la interfaz servida en caliente\n"
-    "cargo tauri build           # empaquetado (NSIS en Windows)"
+    "cargo tauri build                   # Windows: instalador NSIS\n"
+    "cargo tauri build --bundles deb     # Linux: paquete .deb\n"
+    "cargo tauri build --no-bundle       # solo el ejecutable, sin empaquetar"
+)
+b(
+    "La CLI de Tauri funciona igual desde la raíz del proyecto que desde src-tauri: la "
+    "configuración se encuentra en los dos sitios."
+)
+b(
+    "bundle.targets está fijado en nsis, que es el instalador de Windows, así que en Linux hay "
+    "que decir qué paquete se quiere (--bundles deb) o renunciar al empaquetado (--no-bundle). "
+    "El .deb arrastra Depends: libwebkit2gtk-4.1-0 y libgtk-3-0."
+)
+b(
+    "El instalador de Windows se puede generar también desde Linux con cargo-xwin, que baja el SDK "
+    "y el CRT de Microsoft y prepara clang, llvm-ar y lld-link:"
+)
+co(
+    "cargo xwin cache xwin --xwin-arch x86_64\n"
+    "eval \"$(cargo xwin env --target x86_64-pc-windows-msvc)\"\n"
+    "cargo tauri build --target x86_64-pc-windows-msvc --bundles nsis"
+)
+b(
+    "Sin ese entorno la compilación cruzada falla dos veces: cc no encuentra lib.exe para armar "
+    "estáticos y la compilación de SQLite avisa de que el compilador GNU no vale para un destino "
+    "msvc. Los avisos LNK4099 del enlazado son inocuos: a las librerías del CRT les faltan los "
+    "símbolos de depuración. El instalador sale sin firmar; firmar pide certificado y sign_command."
+)
+b(
+    "Los datos del paquete salen de la descripción y los autores de src-tauri/Cargo.toml y del "
+    "bloque bundle de tauri.conf.json (publisher, copyright, category y las descripciones corta y "
+    "larga). En el .deb se traducen en Maintainer y Description, y en el escritorio en la categoría "
+    "del lanzador."
 )
 h2("Pruebas")
 p(
@@ -775,8 +810,9 @@ b(
 )
 b("`legacy/` no se compila: es solo referencia histórica.")
 b(
-    "El instalador NSIS se genera en Windows. En Linux se compila y se prueban código y "
-    "reglas de negocio, pero el empaquetado final debe verificarse en Windows."
+    "El instalador NSIS se puede generar desde Windows o desde Linux con cargo-xwin (en la 0.6.9 se "
+    "ha comprobado: ejecutable PE32+ de 12,7 MB e instalador de 3,16 MB). Lo que solo se puede "
+    "verificar en Windows es ejecutarlo: ahí hace falta el motor de WebView2."
 )
 
 p("Manual técnico actualizado para la versión 0.6.9 del programa.")
