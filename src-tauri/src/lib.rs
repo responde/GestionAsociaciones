@@ -74,6 +74,10 @@ pub struct BackupZipResultado {
     pub total_actas: usize,
 }
 
+/// Cabecera de los CSV: indica a las hojas de cálculo que el texto va en UTF-8
+/// (sin ella, los acentos y las eñes se ven como caracteres sueltos).
+const CSV_BOM: &str = "\u{feff}";
+
 fn lock_db<'r>(
     state: &'r State<'_, DbState>,
 ) -> Result<std::sync::MutexGuard<'r, Database>, String> {
@@ -780,20 +784,21 @@ fn generar_informe(
                     .list_socios()
                     .map_err(|e| format!("Error leyendo socios: {}", e))?;
                 if ext == "csv" {
-                    let mut out = String::from(
+                    let mut out = String::from(CSV_BOM);
+                    out.push_str(
                         "id;apellidos;nombre;dni;estado;cuota_mensual;rgpd_fecha;rgpd_version\n",
                     );
                     for s in socios {
                         out.push_str(&format!(
                             "{};{};{};{};{};{:.2};{};{}\n",
                             s.id,
-                            s.apellidos.replace(';', ","),
-                            s.nombre.replace(';', ","),
-                            s.dni,
-                            estado_socio_str(&s.estado),
+                            campo_csv(&s.apellidos),
+                            campo_csv(&s.nombre),
+                            campo_csv(&s.dni),
+                            campo_csv(estado_socio_str(&s.estado)),
                             s.cuota_mensual,
-                            s.rgpd_consentimiento_fecha.unwrap_or_default(),
-                            s.rgpd_version.unwrap_or_default(),
+                            campo_csv(s.rgpd_consentimiento_fecha.as_deref().unwrap_or("")),
+                            campo_csv(s.rgpd_version.as_deref().unwrap_or("")),
                         ));
                     }
                     out
@@ -835,20 +840,19 @@ fn generar_informe(
                     .list_cuotas_pendientes()
                     .map_err(|e| format!("Error leyendo cuotas: {}", e))?;
                 if ext == "csv" {
-                    let mut out = String::from(
-                        "id;socio_id;socio_nombre;mes;ano;importe;estado;numero_recibo\n",
-                    );
+                    let mut out = String::from(CSV_BOM);
+                    out.push_str("id;socio_id;socio_nombre;mes;ano;importe;estado;numero_recibo\n");
                     for c in cuotas {
                         out.push_str(&format!(
                             "{};{};{};{:02};{};{:.2};{};{}\n",
                             c.id,
                             c.socio_id,
-                            c.socio_nombre.replace(';', ","),
+                            campo_csv(&c.socio_nombre),
                             c.mes,
                             c.año,
                             c.importe,
-                            estado_cuota_str(&c.estado),
-                            c.numero_recibo.unwrap_or_default()
+                            campo_csv(estado_cuota_str(&c.estado)),
+                            campo_csv(c.numero_recibo.as_deref().unwrap_or(""))
                         ));
                     }
                     out
@@ -876,7 +880,8 @@ fn generar_informe(
                     .list_partidas()
                     .map_err(|e| format!("Error leyendo partidas: {}", e))?;
                 if ext == "csv" {
-                    let mut out = String::from("fecha;descripcion;tipo;importe;referencia\n");
+                    let mut out = String::from(CSV_BOM);
+                    out.push_str("fecha;descripcion;tipo;importe;referencia\n");
                     for p in partidas {
                         let t = match p.tipo {
                             TipoPartida::Ingreso => "Ingreso",
@@ -884,11 +889,11 @@ fn generar_informe(
                         };
                         out.push_str(&format!(
                             "{};{};{};{:.2};{}\n",
-                            p.fecha,
-                            p.descripcion.replace(';', ","),
+                            campo_csv(&p.fecha),
+                            campo_csv(&p.descripcion),
                             t,
                             p.importe,
-                            p.referencia.unwrap_or_default()
+                            campo_csv(p.referencia.as_deref().unwrap_or(""))
                         ));
                     }
                     out
@@ -954,20 +959,19 @@ fn generar_informe(
                     .list_subvenciones()
                     .map_err(|e| format!("Error leyendo subvenciones: {}", e))?;
                 if ext == "csv" {
-                    let mut out = String::from(
-                        "id;ejercicio;titulo;organo_concedente;estado;solicitado;concedido;limite_justificacion\n",
-                    );
+                    let mut out = String::from(CSV_BOM);
+                    out.push_str("id;ejercicio;titulo;organo_concedente;estado;solicitado;concedido;limite_justificacion\n");
                     for s in subs {
                         out.push_str(&format!(
                             "{};{};{};{};{};{:.2};{:.2};{}\n",
                             s.id,
                             s.ejercicio,
-                            s.titulo.replace(';', ","),
-                            s.organo_concedente.replace(';', ","),
-                            s.estado.replace(';', ","),
+                            campo_csv(&s.titulo),
+                            campo_csv(&s.organo_concedente),
+                            campo_csv(&s.estado),
                             s.importe_solicitado,
                             s.importe_concedido,
-                            s.fecha_limite_justificacion.unwrap_or_default()
+                            campo_csv(s.fecha_limite_justificacion.as_deref().unwrap_or(""))
                         ));
                     }
                     out
@@ -1059,11 +1063,7 @@ fn generar_informe(
     let id = {
         let db = lock_db(&state)?;
         db.registrar_informe_emitido(&tipo_limpio, ejercicio, None, &ext, Some(&ruta_str))
-            .map_err(|e| format!("Error registrando informe emitido: {}", e))?;
-        let lista = db
-            .list_informes_emitidos()
-            .map_err(|e| format!("Error consultando informes emitidos: {}", e))?;
-        lista.first().map(|i| i.id).unwrap_or(0)
+            .map_err(|e| format!("Error registrando informe emitido: {}", e))?
     };
 
     Ok(InformeGenerado {

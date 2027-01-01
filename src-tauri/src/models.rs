@@ -11,6 +11,24 @@ pub fn escape_html(s: &str) -> String {
         .replace('\'', "&#39;")
 }
 
+/// Separa los campos de los CSV que genera el programa. Se usa `;` en lugar de
+/// coma porque es lo que esperan las hojas de cálculo en español.
+pub const SEPARADOR_CSV: char = ';';
+
+/// Escribe un valor de texto dentro de un CSV entrecomillando lo que haga falta
+/// (comillas dobles dentro, el separador o saltos de línea) para que la hoja de
+/// cálculo no parta la fila por error.
+pub fn campo_csv(valor: &str) -> String {
+    let necesita_comillas = valor.contains(SEPARADOR_CSV)
+        || valor.contains('"')
+        || valor.contains('\n')
+        || valor.contains('\r');
+    if !necesita_comillas {
+        return valor.to_string();
+    }
+    format!("\"{}\"", valor.replace('"', "\"\""))
+}
+
 /// Estado de la cuota tal y como se guarda en la base de datos.
 pub fn estado_cuota_sql(estado: &EstadoCuota) -> &'static str {
     match estado {
@@ -723,5 +741,23 @@ impl Default for ConfiguracionAsociacion {
             directorio_actas_pdf: "actas_asamblea".to_string(),
             directorio_instancias_pdf: "instancias_organismos".to_string(),
         }
+    }
+}
+
+// ============================================================================
+// Pruebas
+// ============================================================================
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn los_textos_de_csv_se_protegen_cuando_hace_falta() {
+        assert_eq!(campo_csv("Ana Gómez"), "Ana Gómez");
+        assert_eq!(campo_csv("Gómez; Ana"), "\"Gómez; Ana\"");
+        assert_eq!(campo_csv("Deuda \"grande\""), "\"Deuda \"\"grande\"\"\"");
+        assert_eq!(campo_csv("dos\nlíneas"), "\"dos\nlíneas\"");
+        assert_eq!(campo_csv(""), "");
     }
 }

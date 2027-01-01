@@ -112,6 +112,31 @@ fn parsear_linea_csv(linea: &str, sep: char) -> Vec<String> {
     campos
 }
 
+/// Divide un CSV en registros teniendo en cuenta que un campo entre comillas
+/// puede llevar saltos de línea dentro (así se exportan los textos largos).
+fn dividir_registros_csv(texto: &str) -> Vec<String> {
+    let mut registros = Vec::new();
+    let mut actual = String::new();
+    let mut en_comillas = false;
+    for c in texto.chars() {
+        match c {
+            '"' => {
+                en_comillas = !en_comillas;
+                actual.push(c);
+            }
+            '\n' if !en_comillas => {
+                registros.push(actual.trim_end_matches('\r').to_string());
+                actual.clear();
+            }
+            _ => actual.push(c),
+        }
+    }
+    if !actual.trim().is_empty() {
+        registros.push(actual);
+    }
+    registros
+}
+
 fn table_exists(conn: &Connection, table: &str) -> Result<bool, rusqlite::Error> {
     let count: i64 = conn.query_row(
         "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
@@ -2291,6 +2316,18 @@ impl Database {
                 .map_err(|e| format!("Error registrando cambio de estado en historial: {}", e))?;
         }
 
+        // Las cuotas guardan el nombre del socio (para listados y recibos), así que
+        // al cambiar nombre o apellidos se actualizan también ellas.
+        self.conn
+            .execute(
+                "UPDATE cuotas SET socio_nombre = ?1 WHERE socio_id = ?2",
+                params![
+                    format!("{}, {}", socio.apellidos.trim(), socio.nombre.trim()),
+                    socio.id
+                ],
+            )
+            .map_err(|e| format!("Error actualizando el nombre en las cuotas: {}", e))?;
+
         Ok(())
         })
     }
@@ -2390,13 +2427,13 @@ impl Database {
         proyecto_id: Option<i64>,
         formato: &str,
         ruta_archivo: Option<&str>,
-    ) -> Result<(), rusqlite::Error> {
+    ) -> Result<i64, rusqlite::Error> {
         self.conn.execute(
             "INSERT INTO informes_emitidos (tipo, ejercicio, proyecto_id, formato, ruta_archivo)
              VALUES (?1, ?2, ?3, ?4, ?5)",
             params![tipo, ejercicio, proyecto_id, formato, ruta_archivo],
         )?;
-        Ok(())
+        Ok(self.conn.last_insert_rowid())
     }
 
     pub fn list_cuotas(&self, estado_filtro: Option<&str>) -> Result<Vec<Cuota>, rusqlite::Error> {
@@ -2977,7 +3014,11 @@ impl Database {
         let mut importados = 0usize;
         let mut omitidos = 0usize;
 
-        for raw_line in contenido.lines() {
+        // Algunos bancos (y nuestras propias exportaciones) empiezan con el
+        // indicador de UTF-8; si no se quita, la cabecera se toma por movimiento.
+        let contenido = contenido.strip_prefix('\u{feff}').unwrap_or(contenido);
+
+        for raw_line in dividir_registros_csv(contenido) {
             let line = raw_line.trim();
             if line.is_empty() || line.to_lowercase().starts_with("fecha") {
                 continue;
@@ -4606,6 +4647,21 @@ mod pruebas {
         assert!(db.crear_cuotas_periodo(13, 2027).is_err());
     }
 
+    #[test]
+    fn cambiar_el_nombre_del_socio_actualiza_tambien_sus_cuotas() {
+        let db = Database::nueva_para_pruebas().unwrap();
+        db.insert_socio(&socio("Ana", 20.0, 1)).unwrap();
+        assert_eq!(db.crear_cuotas_periodo(1, 2027).unwrap(), 1);
+
+        let mut socio = db.list_socios().unwrap().remove(0);
+        socio.nombre = "Ana María".to_string();
+        db.update_socio(&socio).unwrap();
+
+        let cuotas = db.list_cuotas(None).unwrap();
+        assert_eq!(cuotas.len(), 1);
+        assert_eq!(cuotas[0].socio_nombre, "Apellidos, Ana María");
+    }
+
     /// Simula una base de datos anterior a la 0.6.9, donde sí podían existir
     /// varias cuotas del mismo socio y mes.
     #[test]
@@ -4730,5 +4786,23 @@ mod pruebas {
             "los datos no se han tocado"
         );
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn un_csv_con_comillas_se_importa_como_se_escribe() {
+        let db = Database::nueva_para_pruebas().unwrap();
+        // Como lo genera el programa: con indicador UTF-8 y textos entrecomillados.
+        let csv = "\u{feff}fecha;concepto;importe\n\
+                   2027-01-05;\"Cuota de Ana; en efectivo\";25,00\n\
+                   2027-01-06;\"Cuota de Luis;\nmensual\";30,00\n";
+
+        let resumen = db.importar_movimientos_csv(csv).unwrap();
+        assert_eq!(resumen.importados, 2, "ambos movimientos deben entrar");
+
+        let movimientos = db.list_movimientos_bancarios().unwrap();
+        assert_eq!(movimientos.len(), 2);
+        let conceptos: Vec<&str> = movimientos.iter().map(|m| m.concepto.as_str()).collect();
+        assert!(conceptos.contains(&"Cuota de Ana; en efectivo"));
+        assert!(conceptos.contains(&"Cuota de Luis;\nmensual"));
     }
 }
