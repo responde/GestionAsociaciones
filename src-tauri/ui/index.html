@@ -1543,7 +1543,9 @@
         tauriInvoke("list_partidas"),
       ]);
       document.getElementById("balanceTexto").textContent =
-        `Activo: ${fmtEur(bal.activo_total)} · Patrimonio neto: ${fmtEur(bal.patrimonio_neto)}`;
+        `Saldo en la cuenta: ${fmtEur(bal.activo_total)} · Resultado del libro: ${fmtEur(
+          bal.patrimonio_neto,
+        )}`;
       const tbody = document.querySelector("#tablaPartidas tbody");
       if (!tbody) return;
       tbody.innerHTML = partidas.length

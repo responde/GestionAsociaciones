@@ -897,11 +897,12 @@ fn generar_informe(
                     out
                 } else {
                     format!(
-                        "BALANCE CONTABLE — {}\nFecha: {}\nActivo total: {:.2} €\nPasivo total: {:.2} €\nPatrimonio neto: {:.2} €\nPartidas registradas: {}\n",
+                        "BALANCE CONTABLE — {}\nFecha: {}\nSaldo en la cuenta: {:.2} €\n\
+                         Resultado del libro (ingresos - gastos): {:.2} €\n\
+                         Partidas registradas: {}\n",
                         cfg.nombre_asociacion,
                         bal.fecha,
                         bal.activo_total,
-                        bal.pasivo_total,
                         bal.patrimonio_neto,
                         partidas.len()
                     )

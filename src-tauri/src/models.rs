@@ -469,8 +469,11 @@ pub enum TipoPartida {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Balance {
     pub fecha: String,
+    /// Saldo de la cuenta bancaria según los movimientos del banco.
     pub activo_total: f64,
+    /// Deudas registradas: por ahora el programa no las lleva.
     pub pasivo_total: f64,
+    /// Resultado del libro (ingresos menos gastos de las partidas registradas).
     pub patrimonio_neto: f64,
 }
 

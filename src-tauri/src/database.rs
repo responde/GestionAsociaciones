@@ -112,6 +112,63 @@ fn parsear_linea_csv(linea: &str, sep: char) -> Vec<String> {
     campos
 }
 
+/// Redondea a céntimos para que los totales no arrastren decimales sueltos.
+fn redondear_dos(valor: f64) -> f64 {
+    if !valor.is_finite() {
+        return 0.0;
+    }
+    (valor * 100.0).round() / 100.0
+}
+
+/// Pasa una fecha escrita por una persona al formato que se guarda en la base de
+/// datos (AAAA-MM-DD). Acepta DD/MM/AAAA y DD-MM-AAAA, que es lo que se suele
+/// teclear; si no se entiende, devuelve None y el filtro no se aplica.
+fn fecha_a_iso(texto: &str) -> Option<String> {
+    let limpio = texto.trim();
+    if limpio.is_empty() {
+        return None;
+    }
+    for formato in ["%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%d.%m.%Y"] {
+        if let Ok(f) = chrono::NaiveDate::parse_from_str(limpio, formato) {
+            return Some(f.format("%Y-%m-%d").to_string());
+        }
+    }
+    None
+}
+
+/// Lee un importe escrito como lo dan los bancos españoles: `1.234,56`, `12,5`,
+/// `1234` o `12.34` (con punto decimal). Devuelve None si no es un número, en
+/// lugar de quedarse en 0 como hacía antes, que vaciaba el importe del movimiento.
+fn importe_a_f64(texto: &str) -> Option<f64> {
+    let limpio = texto
+        .trim()
+        .replace('\u{a0}', "")
+        .replace(" ", "")
+        .replace('€', "")
+        .replace("EUR", "");
+    if limpio.is_empty() {
+        return None;
+    }
+    let tiene_coma = limpio.contains(',');
+    let tiene_punto = limpio.contains('.');
+    let normalizado = if tiene_coma && tiene_punto {
+        // El separador decimal es el último de los dos que aparece.
+        if limpio.rfind(',') > limpio.rfind('.') {
+            limpio.replace('.', "").replace(',', ".")
+        } else {
+            limpio.replace(',', "")
+        }
+    } else if tiene_coma {
+        limpio.replace(',', ".")
+    } else {
+        limpio
+    };
+    match normalizado.parse::<f64>() {
+        Ok(v) if v.is_finite() => Some(v),
+        _ => None,
+    }
+}
+
 /// Divide un CSV en registros teniendo en cuenta que un campo entre comillas
 /// puede llevar saltos de línea dentro (así se exportan los textos largos).
 fn dividir_registros_csv(texto: &str) -> Vec<String> {
@@ -422,14 +479,19 @@ impl Database {
             return Err(format!("El ejercicio {} ya está cerrado.", ejercicio));
         }
 
-        let patron_anio = format!("{:04}-%", ejercicio);
+        // El ejercicio se acota por fechas (del 1 de enero de este año al 1 de
+        // enero del siguiente) en lugar de comparar el principio del texto.
+        let inicio = format!("{:04}-01-01", ejercicio);
+        let fin = format!("{:04}-01-01", ejercicio + 1);
+        // Las cantidades se redondean a céntimos: al sumar muchos importes la
+        // coma flotante deja decimales sueltos (0,1 + 0,2 = 0,30000000000000004).
         let total_ingresos: f64 = self
             .conn
             .query_row(
-                "SELECT COALESCE(SUM(importe), 0)
+                "SELECT ROUND(COALESCE(SUM(importe), 0), 2)
                  FROM partidas
-                 WHERE tipo = 'Ingreso' AND fecha LIKE ?1",
-                params![patron_anio],
+                 WHERE tipo = 'Ingreso' AND fecha >= ?1 AND fecha < ?2",
+                params![inicio, fin],
                 |row| row.get(0),
             )
             .map_err(|e| format!("Error calculando ingresos del ejercicio: {}", e))?;
@@ -437,10 +499,10 @@ impl Database {
         let total_gastos: f64 = self
             .conn
             .query_row(
-                "SELECT COALESCE(SUM(importe), 0)
+                "SELECT ROUND(COALESCE(SUM(importe), 0), 2)
                  FROM partidas
-                 WHERE tipo = 'Gasto' AND fecha LIKE ?1",
-                params![patron_anio],
+                 WHERE tipo = 'Gasto' AND fecha >= ?1 AND fecha < ?2",
+                params![inicio, fin],
                 |row| row.get(0),
             )
             .map_err(|e| format!("Error calculando gastos del ejercicio: {}", e))?;
@@ -448,7 +510,7 @@ impl Database {
         let total_cuotas_cobradas: f64 = self
             .conn
             .query_row(
-                "SELECT COALESCE(SUM(importe), 0)
+                "SELECT ROUND(COALESCE(SUM(importe), 0), 2)
                  FROM cuotas
                  WHERE estado = 'Pagada'
                    AND COALESCE(substr(fecha_pago, 1, 4), CAST(año AS TEXT)) = ?1",
@@ -457,7 +519,7 @@ impl Database {
             )
             .map_err(|e| format!("Error calculando cuotas cobradas del ejercicio: {}", e))?;
 
-        let resultado_neto = total_ingresos - total_gastos;
+        let resultado_neto = redondear_dos(total_ingresos - total_gastos);
         let fecha_cierre = hoy_iso();
         let notas_limpias = clean_opt_option_string(&notas);
 
@@ -2918,19 +2980,28 @@ impl Database {
         Ok(resultado)
     }
 
+    /// Situación económica: por un lado el saldo de la cuenta (movimientos del
+    /// banco) y por otro el resultado del libro (partidas de ingresos y gastos).
+    /// Se indican aparte porque sumar los dos contaría dos veces el mismo dinero:
+    /// un cobro suele estar a la vez en el banco y en el libro.
     pub fn get_balance(&self) -> Result<Balance, rusqlite::Error> {
         let total_ingresos: f64 = self.conn.query_row(
-            "SELECT COALESCE(SUM(importe), 0) FROM partidas WHERE tipo = 'Ingreso'",
+            "SELECT ROUND(COALESCE(SUM(importe), 0), 2) FROM partidas WHERE tipo = 'Ingreso'",
             params![],
             |row| row.get(0),
         )?;
         let total_gastos: f64 = self.conn.query_row(
-            "SELECT COALESCE(SUM(importe), 0) FROM partidas WHERE tipo = 'Gasto'",
+            "SELECT ROUND(COALESCE(SUM(importe), 0), 2) FROM partidas WHERE tipo = 'Gasto'",
             params![],
             |row| row.get(0),
         )?;
+        // Los movimientos marcados como ignorados se excluyen: son los que se
+        // descartaron al importar (nóminas, transferencias internas...).
         let saldo_cuenta: f64 = self.conn.query_row(
-            "SELECT COALESCE(SUM(CASE WHEN tipo = 'Entrada' THEN importe ELSE -importe END), 0)
+            "SELECT ROUND(
+                COALESCE(SUM(CASE WHEN tipo = 'Entrada' THEN importe ELSE -importe END), 0),
+                2
+             )
              FROM movimientos_bancarios
              WHERE estado_conciliacion != 'ignorado'",
             params![],
@@ -2940,7 +3011,7 @@ impl Database {
             fecha: hoy_iso(),
             activo_total: saldo_cuenta,
             pasivo_total: 0.0,
-            patrimonio_neto: (total_ingresos - total_gastos) + saldo_cuenta,
+            patrimonio_neto: redondear_dos(total_ingresos - total_gastos),
         })
     }
 
@@ -3032,11 +3103,16 @@ impl Database {
             if cols.len() < 3 {
                 continue;
             }
-            let importe_val = cols[2]
-                .replace('€', "")
-                .replace(',', ".")
-                .parse::<f64>()
-                .unwrap_or(0.0);
+            let importe_val = match importe_a_f64(&cols[2]) {
+                Some(v) => v,
+                None => {
+                    omitidos += 1;
+                    continue;
+                }
+            };
+            // La fecha del banco puede venir como 05/01/2027; se guarda en
+            // AAAA-MM-DD, que es el formato con el que se comparan los periodos.
+            let fecha_iso = fecha_a_iso(&cols[0]).unwrap_or_else(|| cols[0].trim().to_string());
             let tipo_str = if importe_val < 0.0
                 || cols
                     .get(3)
@@ -3064,7 +3140,7 @@ impl Database {
                     socio_id, ordenante, referencia_externa, estado_conciliacion, fingerprint
                  ) VALUES (?1, ?2, ?3, ?4, NULL, NULL, ?5, ?6, NULL, ?7, ?8)",
                 params![
-                    cols[0],
+                    fecha_iso,
                     cols[1],
                     importe_val.abs(),
                     tipo_str,
@@ -4648,6 +4724,61 @@ mod pruebas {
     }
 
     #[test]
+    fn los_importes_del_banco_se_entienden_como_se_escriben() {
+        assert_eq!(importe_a_f64("1.234,56"), Some(1234.56));
+        assert_eq!(importe_a_f64("-25,00"), Some(-25.0));
+        assert_eq!(importe_a_f64("1234"), Some(1234.0));
+        assert_eq!(importe_a_f64("1.234.567,89"), Some(1234567.89));
+        assert_eq!(importe_a_f64("20,00 €"), Some(20.0));
+        // Con un solo punto se deja como está (puede ser decimal)
+        assert_eq!(importe_a_f64("1.234"), Some(1.234));
+        assert_eq!(importe_a_f64("sin importe"), None);
+        assert_eq!(importe_a_f64(""), None);
+    }
+
+    #[test]
+    fn las_fechas_de_los_bancos_se_guardan_al_formato_del_programa() {
+        assert_eq!(fecha_a_iso("05/01/2027").as_deref(), Some("2027-01-05"));
+        assert_eq!(fecha_a_iso("2027-01-05").as_deref(), Some("2027-01-05"));
+        assert_eq!(fecha_a_iso("5-1-2027").as_deref(), Some("2027-01-05"));
+        assert_eq!(fecha_a_iso("el mes pasado"), None);
+        assert_eq!(fecha_a_iso(""), None);
+    }
+
+    #[test]
+    fn los_totales_sal_sin_decimales_sueltos() {
+        let db = Database::nueva_para_pruebas().unwrap();
+        db.conn
+            .execute_batch(
+                "INSERT INTO partidas (fecha, descripcion, importe, tipo)
+                 VALUES ('2027-01-10', 'cuota 1', 0.1, 'Ingreso'),
+                        ('2027-01-11', 'cuota 2', 0.2, 'Ingreso');",
+            )
+            .unwrap();
+        let balance = db.get_balance().unwrap();
+        assert_eq!(balance.patrimonio_neto, 0.3);
+    }
+
+    #[test]
+    fn el_saldo_del_banco_no_se_suma_al_resultado_del_libro() {
+        let db = Database::nueva_para_pruebas().unwrap();
+        db.conn
+            .execute_batch(
+                "INSERT INTO partidas (fecha, descripcion, importe, tipo)
+                 VALUES ('2027-01-10', 'cuota cobrada', 30.0, 'Ingreso');
+                 INSERT INTO movimientos_bancarios (fecha, concepto, importe, tipo, estado_conciliacion, fingerprint)
+                 VALUES ('2027-01-10', 'cuota cobrada', 30.0, 'Entrada', 'conciliada', 'fp-único');",
+            )
+            .unwrap();
+        let balance = db.get_balance().unwrap();
+        assert_eq!(balance.activo_total, 30.0, "saldo de la cuenta");
+        assert_eq!(
+            balance.patrimonio_neto, 30.0,
+            "resultado del libro, sin sumar otra vez el banco"
+        );
+    }
+
+    #[test]
     fn cambiar_el_nombre_del_socio_actualiza_tambien_sus_cuotas() {
         let db = Database::nueva_para_pruebas().unwrap();
         db.insert_socio(&socio("Ana", 20.0, 1)).unwrap();
@@ -4801,6 +4932,8 @@ mod pruebas {
 
         let movimientos = db.list_movimientos_bancarios().unwrap();
         assert_eq!(movimientos.len(), 2);
+        let fechas: Vec<&str> = movimientos.iter().map(|m| m.fecha.as_str()).collect();
+        assert_eq!(fechas, vec!["2027-01-06", "2027-01-05"], "en AAAA-MM-DD");
         let conceptos: Vec<&str> = movimientos.iter().map(|m| m.concepto.as_str()).collect();
         assert!(conceptos.contains(&"Cuota de Ana; en efectivo"));
         assert!(conceptos.contains(&"Cuota de Luis;\nmensual"));
