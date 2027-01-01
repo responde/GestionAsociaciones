@@ -68,13 +68,57 @@ parte de la base de datos: al copiar o mover los datos hay que copiarlos tambié
 
 ## Desarrollo y compilación
 
-Desde la carpeta `src-tauri`:
+Hace falta Rust (instalado con `rustup`) y, en Linux, las librerías de desarrollo
+de WebKitGTK 4.1 y GTK 3 (`libwebkit2gtk-4.1-dev` y `libgtk-3-dev`). La interfaz
+no necesita Node: los ficheros de `src-tauri/ui` se sirven directamente.
+
+La primera vez se instala la herramienta de Tauri:
 
 ```bash
-cargo tauri dev      # ejecutar en modo desarrollo
-cargo tauri build    # generar el instalador
-cargo test           # pruebas de la base de datos y de las rutas
+cargo install tauri-cli --locked
 ```
+
+Después, da igual estar en la raíz del proyecto que en `src-tauri`:
+
+```bash
+cargo tauri dev             # ejecutar en modo desarrollo
+cargo test                  # pruebas de la base de datos y de las rutas
+cargo clippy --all-targets  # avisos de código
+```
+
+Para generar el paquete hay que decir cuál se quiere, porque
+`src-tauri/tauri.conf.json` trae solo `nsis`, que es el instalador de Windows:
+
+```bash
+cargo tauri build --bundles deb   # Linux -> src-tauri/target/release/bundle/deb/
+cargo tauri build --no-bundle     # solo el ejecutable, sin empaquetar
+cargo tauri build                 # Windows -> ...\target\release\bundle\nsis\
+```
+
+En modo desarrollo los datos se crean en `src-tauri/target/debug/` (la base de
+datos, `backups/` y `actas_asamblea/`), a menos que se fije otra carpeta:
+
+```bash
+GESTION_ASOCIACIONES_DATOS=$HOME/datos-asociacion cargo tauri dev
+```
+
+### Ejecutable de Windows desde Linux (opcional)
+
+En Linux `cargo tauri build` a secas no compila para Windows: el compilador de C
+de SQLite necesita el SDK y el CRT de Microsoft. `cargo-xwin` los descarga y
+prepara las variables de entorno:
+
+```bash
+cargo install cargo-xwin
+cargo xwin cache xwin --xwin-arch x86_64
+eval "$(cargo xwin env --target x86_64-pc-windows-msvc)"
+cargo tauri build --target x86_64-pc-windows-msvc --bundles nsis
+```
+
+Deja el instalador en
+`src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/`. Además de
+`cargo-xwin` hace falta `clang`, `lld` y `makensis`. El instalador se genera sin
+firmar; para firmarlo hace falta un certificado y `bundler > windows > sign_command`.
 
 ## Cambios de la versión 0.6.9
 
