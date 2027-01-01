@@ -2,6 +2,8 @@
 name = "asociacion"
 version = "0.6.9"
 edition = "2021"
+description = "Gestión integral de una asociación: socios, cuotas, actas, contabilidad e informes"
+authors = ["David"]
 license = "MIT"
 
 [build-dependencies]

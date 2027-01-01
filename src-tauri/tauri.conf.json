@@ -23,6 +23,11 @@
   "bundle": {
     "active": true,
     "targets": "nsis",
+    "publisher": "David",
+    "copyright": "Copyright © 2026 David",
+    "category": "Utility",
+    "shortDescription": "Gestión de una asociación",
+    "longDescription": "Socios, cuotas, actas y comunicados, instancias a organismos, contabilidad y proyectos, movimientos del banco, subvenciones, informes y copias de seguridad.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
